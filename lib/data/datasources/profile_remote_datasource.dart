@@ -13,6 +13,7 @@ import '../models/operating_zone_model.dart';
 import '../models/payout_info_model.dart';
 import '../models/vehicle_model.dart';
 import '../models/rider_settings_model.dart';
+import '../models/payment_lock_model.dart';
 
 abstract class ProfileRemoteDataSource {
   Future<RiderModel> getProfile();
@@ -23,6 +24,11 @@ abstract class ProfileRemoteDataSource {
   Future<bool> updateOperatingZones(List<String> zoneIds, [List<String>? locationNames]);
   Future<PayoutInfoModel?> getPayoutInfo();
   Future<PayoutInfoModel> updatePayoutInfo(PayoutInfoModel payoutInfo);
+  Future<PaymentChangeRequestOverviewModel> getPaymentChangeRequest();
+  Future<SubmitPaymentChangeRequestResultModel> submitPaymentChangeRequest({
+    required String reason,
+    String? requesterEmail,
+  });
   Future<VehicleModel> updateVehicle(VehicleModel vehicle);
   Future<RiderSettingsModel> getSettings();
   Future<RiderSettingsModel> updateSettings({
@@ -59,6 +65,9 @@ class ProfileRemoteDataSourceImpl implements ProfileRemoteDataSource {
         }
         if (data['wallet'] != null && riderMap['wallet'] == null) {
           riderMap['wallet'] = data['wallet'];
+        }
+        if (data['paymentLock'] != null && riderMap['paymentLock'] == null) {
+          riderMap['paymentLock'] = data['paymentLock'];
         }
         return RiderModel.fromJson(riderMap, userMap);
       }
@@ -263,20 +272,98 @@ class ProfileRemoteDataSourceImpl implements ProfileRemoteDataSource {
 
   @override
   Future<PayoutInfoModel> updatePayoutInfo(PayoutInfoModel payoutInfo) async {
-    final storage = GetStorage();
-    await storage.write('rider_payout_info', payoutInfo.toJson());
     try {
-      await _dioClient.dio.patch(
+      final response = await _dioClient.dio.patch(
         ApiEndpoints.riderProfile,
-        data: {
-          ...payoutInfo.toPayload(),
-          'payoutInfo': payoutInfo.toJson(),
-        },
+        data: payoutInfo.toPayload(),
       );
-    } catch (_) {
-      // Graceful fallback to local persistence
+      await _storage.write(AppConstants.payoutInfoKey, payoutInfo.toJson());
+      if (response.data is Map<String, dynamic>) {
+        final data = response.data['data'];
+        if (data is Map<String, dynamic>) {
+          final riderMap = data['rider'] is Map<String, dynamic>
+              ? data['rider'] as Map<String, dynamic>
+              : data;
+          if (riderMap['paymentOption'] != null ||
+              riderMap['bankName'] != null ||
+              riderMap['mobileNumber'] != null) {
+            return PayoutInfoModel.fromJson(riderMap);
+          }
+        }
+      }
+      return payoutInfo;
+    } on DioException catch (e) {
+      final respData = e.response?.data;
+      final msg = (respData is Map ? (respData['error'] ?? respData['message']) : null) ??
+          'Failed to update payout details';
+      throw ServerException(message: msg.toString(), statusCode: e.response?.statusCode);
+    } catch (e) {
+      if (e is ServerException) rethrow;
+      throw ServerException(message: e.toString());
     }
-    return payoutInfo;
+  }
+
+  @override
+  Future<PaymentChangeRequestOverviewModel> getPaymentChangeRequest() async {
+    try {
+      final response = await _dioClient.dio.get(
+        ApiEndpoints.partnerPaymentChangeRequestUrl,
+      );
+      if (response.data is Map<String, dynamic> &&
+          response.data['data'] is Map<String, dynamic>) {
+        final overview = PaymentChangeRequestOverviewModel.fromJson(
+          response.data['data'] as Map<String, dynamic>,
+        );
+        if (overview.currentPayment != null) {
+          await _storage.write(
+            AppConstants.payoutInfoKey,
+            PayoutInfoModel.fromEntity(overview.currentPayment!).toJson(),
+          );
+        }
+        return overview;
+      }
+      throw const ServerException(message: 'Invalid payment lock response');
+    } on DioException catch (e) {
+      final respData = e.response?.data;
+      final msg = (respData is Map ? (respData['error'] ?? respData['message']) : null) ??
+          'Failed to fetch payment lock status';
+      throw ServerException(message: msg.toString(), statusCode: e.response?.statusCode);
+    } catch (e) {
+      if (e is ServerException) rethrow;
+      throw ServerException(message: e.toString());
+    }
+  }
+
+  @override
+  Future<SubmitPaymentChangeRequestResultModel> submitPaymentChangeRequest({
+    required String reason,
+    String? requesterEmail,
+  }) async {
+    try {
+      final payload = <String, dynamic>{
+        'reason': reason.trim(),
+        if (requesterEmail != null && requesterEmail.trim().isNotEmpty)
+          'requesterEmail': requesterEmail.trim(),
+      };
+      final response = await _dioClient.dio.post(
+        ApiEndpoints.partnerPaymentChangeRequestUrl,
+        data: payload,
+      );
+      if (response.data is Map<String, dynamic>) {
+        return SubmitPaymentChangeRequestResultModel.fromJson(
+          response.data as Map<String, dynamic>,
+        );
+      }
+      throw const ServerException(message: 'Invalid payment change request response');
+    } on DioException catch (e) {
+      final respData = e.response?.data;
+      final msg = (respData is Map ? (respData['error'] ?? respData['message']) : null) ??
+          'Failed to submit payment change request';
+      throw ServerException(message: msg.toString(), statusCode: e.response?.statusCode);
+    } catch (e) {
+      if (e is ServerException) rethrow;
+      throw ServerException(message: e.toString());
+    }
   }
 
   @override

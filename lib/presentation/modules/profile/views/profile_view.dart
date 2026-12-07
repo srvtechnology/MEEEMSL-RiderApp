@@ -7,6 +7,7 @@ import '../../../../core/widgets/custom_card.dart';
 import '../../../../core/widgets/custom_button.dart';
 import '../../../../core/widgets/custom_text_field.dart';
 import '../../../../core/widgets/status_badge.dart';
+import '../../../../domain/entities/payment_lock_entity.dart';
 import '../controllers/profile_controller.dart';
 import '../../main_layout/controllers/main_layout_controller.dart';
 import '../../../routes/app_routes.dart';
@@ -68,7 +69,22 @@ class ProfileView extends GetView<ProfileController> {
                     ListTile(
                       leading: const Icon(Icons.account_balance_wallet_outlined, color: AppColors.primary),
                       title: const Text(AppStrings.payoutInfo),
-                      subtitle: const Text('Bank account & Mobile Money', style: TextStyle(fontSize: 12)),
+                      subtitle: Obx(() {
+                        final lock = controller.paymentLock.value;
+                        if (lock == null || lock.lockStatus == PaymentLockStatus.editable) {
+                          return const Text('Bank account & Mobile Money', style: TextStyle(fontSize: 12));
+                        }
+                        switch (lock.lockStatus) {
+                          case PaymentLockStatus.locked:
+                            return const Text('Locked • Submit change request to edit', style: TextStyle(fontSize: 12));
+                          case PaymentLockStatus.pendingRequest:
+                            return const Text('Pending Admin confirmation', style: TextStyle(fontSize: 12, color: AppColors.warningDark));
+                          case PaymentLockStatus.unlocked:
+                            return const Text('Unlocked for one-time update', style: TextStyle(fontSize: 12, color: AppColors.successDark));
+                          case PaymentLockStatus.editable:
+                            return const Text('Bank account & Mobile Money', style: TextStyle(fontSize: 12));
+                        }
+                      }),
                       trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 16),
                       onTap: () => Get.to(() => const PayoutInfoView()),
                     ),

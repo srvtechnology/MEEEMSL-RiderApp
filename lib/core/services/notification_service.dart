@@ -10,6 +10,10 @@ import '../../domain/usecases/auth/register_device_token_usecase.dart';
 import '../../domain/usecases/auth/unregister_device_token_usecase.dart';
 import '../../presentation/modules/dashboard/controllers/dashboard_controller.dart';
 import '../../presentation/modules/orders/controllers/orders_controller.dart';
+import '../../presentation/modules/profile/controllers/profile_controller.dart';
+import '../../presentation/modules/main_layout/controllers/main_layout_controller.dart';
+import '../../presentation/modules/notifications/controllers/notifications_controller.dart';
+import '../../presentation/routes/app_routes.dart';
 import 'device_info_service.dart';
 import 'location_service.dart';
 
@@ -59,6 +63,7 @@ class NotificationService extends GetxService {
           message.data,
           title: message.notification?.title,
           body: message.notification?.body,
+          fromNotificationTap: false,
         );
       });
 
@@ -68,6 +73,7 @@ class NotificationService extends GetxService {
           message.data,
           title: message.notification?.title,
           body: message.notification?.body,
+          fromNotificationTap: true,
         );
       });
 
@@ -78,6 +84,7 @@ class NotificationService extends GetxService {
             message.data,
             title: message.notification?.title,
             body: message.notification?.body,
+            fromNotificationTap: true,
           );
         }
       });
@@ -94,6 +101,20 @@ class NotificationService extends GetxService {
   static void Function(Map<String, dynamic> data, {String? title, String? body})? onNewOffer;
   static void Function(Map<String, dynamic> data)? onDirectAssignment;
   static void Function(Map<String, dynamic> data)? onAssignmentRevoked;
+  static void Function(Map<String, dynamic> data)? onPaymentChangeNotification;
+
+  static const Set<String> _paymentLockNotificationTypes = {
+    'PAYMENT_CHANGE_APPROVED',
+    'PAYMENT_CHANGE_REJECTED',
+    'PAYMENT_DETAILS_UPDATED',
+  };
+
+  static bool isPaymentChangePayload(Map<String, dynamic> data) {
+    final type = data['type']?.toString().trim().toUpperCase() ?? '';
+    final screen = data['screen']?.toString().trim().toLowerCase() ?? '';
+    return _paymentLockNotificationTypes.contains(type) ||
+        screen == 'settings_payment';
+  }
 
   /// Returns true if the rider currently has an active in-flight delivery
   /// (status is accepted, atPickup, pickedUp, outForDelivery).
@@ -171,12 +192,29 @@ class NotificationService extends GetxService {
     return false;
   }
 
-  /// Handles FCM data payload conforming to MOBILE_RIDER_APP_API_DOC_PART_2.md Section 2:
+  /// Handles FCM data payload conforming to MOBILE_RIDER_APP_API_DOC_PART_2.md Section 2
+  /// and Payment Lock & Change Approval Workflow Section 7.1:
   /// - 2.1: type == "NEW_OFFER" (Automated Waterfall Offer with 60s countdown)
   /// - 2.2: type == "MANUAL_ASSIGN" (Direct Admin/Seller Assignment)
   /// - 2.3: type == "ASSIGNMENT_REVOKED" (Offer/Assignment Cancelled or Reassigned)
-  void handleFcmPayload(Map<String, dynamic> data, {String? title, String? body}) {
+  /// - 7.1: PAYMENT_CHANGE_APPROVED / PAYMENT_CHANGE_REJECTED / PAYMENT_DETAILS_UPDATED
+  void handleFcmPayload(
+    Map<String, dynamic> data, {
+    String? title,
+    String? body,
+    bool fromNotificationTap = false,
+  }) {
     final type = data['type']?.toString().toUpperCase();
+
+    if (isPaymentChangePayload(data)) {
+      _handlePaymentChangeNotification(
+        data,
+        title: title,
+        body: body,
+        fromNotificationTap: fromNotificationTap,
+      );
+      return;
+    }
 
     // Checklist Point 5: Single Active Driving Device FCM Push
     if (type == 'DEVICE_SWITCHED') {
@@ -301,6 +339,111 @@ class NotificationService extends GetxService {
     showInfoNotification(
       title: title ?? 'New Dispatch Alert',
       message: body ?? 'You have a new delivery order update!',
+    );
+  }
+
+  void _handlePaymentChangeNotification(
+    Map<String, dynamic> data, {
+    String? title,
+    String? body,
+    bool fromNotificationTap = false,
+  }) {
+    final type = data['type']?.toString().trim().toUpperCase() ?? '';
+
+    onPaymentChangeNotification?.call(data);
+
+    // Refresh payment lock & settings state immediately
+    if (Get.isRegistered<ProfileController>()) {
+      final profile = Get.find<ProfileController>();
+      profile.loadPaymentChangeRequest();
+      profile.refreshFullSettings();
+    }
+
+    // Refresh unread count & inbox if mounted
+    if (Get.isRegistered<MainLayoutController>()) {
+      Get.find<MainLayoutController>().refreshUnreadNotificationsCount();
+    }
+    if (Get.isRegistered<NotificationsController>()) {
+      Get.find<NotificationsController>().loadNotifications(showLoading: false);
+    }
+
+    final defaultTitle = type == 'PAYMENT_CHANGE_APPROVED'
+        ? 'Payment Info Change Approved'
+        : type == 'PAYMENT_CHANGE_REJECTED'
+            ? 'Payment Info Change Request Rejected'
+            : 'Payment Details Updated & Re-Locked';
+
+    final defaultBody = type == 'PAYMENT_CHANGE_APPROVED'
+        ? 'Your payout details are unlocked for a one-time update. Tap to open Payout Settings.'
+        : type == 'PAYMENT_CHANGE_REJECTED'
+            ? 'Your payment change request was declined. Tap to view Admin note in Payout Settings.'
+            : 'Your updated payout details have been saved and re-locked for security.';
+
+    if (fromNotificationTap) {
+      if (Get.currentRoute != AppRoutes.payoutInfo) {
+        Get.toNamed(AppRoutes.payoutInfo);
+      }
+      return;
+    }
+
+    showPaymentNotificationAlert(
+      title: title ?? defaultTitle,
+      message: body ?? defaultBody,
+      isApproved: type == 'PAYMENT_CHANGE_APPROVED',
+      isRejected: type == 'PAYMENT_CHANGE_REJECTED',
+      onTap: () {
+        if (Get.currentRoute != AppRoutes.payoutInfo) {
+          Get.toNamed(AppRoutes.payoutInfo);
+        }
+      },
+    );
+  }
+
+  void showPaymentNotificationAlert({
+    required String title,
+    required String message,
+    required VoidCallback onTap,
+    bool isApproved = false,
+    bool isRejected = false,
+  }) {
+    if (Get.overlayContext == null) return;
+    final bgColor = isApproved
+        ? AppColors.successDark
+        : isRejected
+            ? AppColors.errorDark
+            : AppColors.primary;
+
+    Get.snackbar(
+      title,
+      message,
+      snackPosition: SnackPosition.TOP,
+      backgroundColor: bgColor,
+      colorText: Colors.white,
+      icon: Icon(
+        isApproved
+            ? Icons.lock_open_rounded
+            : isRejected
+                ? Icons.report_gmailerrorred_rounded
+                : Icons.lock_outline_rounded,
+        color: Colors.white,
+        size: 26,
+      ),
+      duration: const Duration(seconds: 6),
+      margin: const EdgeInsets.all(12),
+      borderRadius: 14,
+      mainButton: TextButton(
+        onPressed: () {
+          Get.closeCurrentSnackbar();
+          onTap();
+        },
+        style: TextButton.styleFrom(
+          backgroundColor: Colors.white,
+          foregroundColor: bgColor,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ),
+        child: const Text('Open', style: TextStyle(fontWeight: FontWeight.w700)),
+      ),
     );
   }
 

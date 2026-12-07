@@ -32,7 +32,7 @@ class SplashController extends GetxController {
             Get.offAllNamed(AppRoutes.main);
             return;
           }
-          if (rider.onboardingCompleted || rider.status.toUpperCase() == 'PENDING') {
+          if (rider.onboardingCompleted) {
             Get.offAllNamed(AppRoutes.pendingApproval);
             return;
           }

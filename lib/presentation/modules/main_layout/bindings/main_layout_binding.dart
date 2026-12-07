@@ -5,14 +5,17 @@ import '../../../../data/datasources/dashboard_remote_datasource.dart';
 import '../../../../data/datasources/order_remote_datasource.dart';
 import '../../../../data/datasources/earnings_remote_datasource.dart';
 import '../../../../data/datasources/profile_remote_datasource.dart';
+import '../../../../data/datasources/notifications_remote_datasource.dart';
 import '../../../../data/repositories/dashboard_repository_impl.dart';
 import '../../../../data/repositories/order_repository_impl.dart';
 import '../../../../data/repositories/earnings_repository_impl.dart';
 import '../../../../data/repositories/profile_repository_impl.dart';
+import '../../../../data/repositories/notifications_repository_impl.dart';
 import '../../../../domain/repositories/dashboard_repository.dart';
 import '../../../../domain/repositories/order_repository.dart';
 import '../../../../domain/repositories/earnings_repository.dart';
 import '../../../../domain/repositories/profile_repository.dart';
+import '../../../../domain/repositories/notifications_repository.dart';
 import '../../../../domain/usecases/dashboard/toggle_online_status_usecase.dart';
 import '../../../../domain/usecases/dashboard/get_rider_status_usecase.dart';
 import '../../../../domain/usecases/dashboard/get_dashboard_summary_usecase.dart';
@@ -42,6 +45,11 @@ import '../../../../domain/usecases/profile/update_payout_info_usecase.dart';
 import '../../../../domain/usecases/profile/update_vehicle_usecase.dart';
 import '../../../../domain/usecases/profile/get_settings_usecase.dart';
 import '../../../../domain/usecases/profile/update_settings_usecase.dart';
+import '../../../../domain/usecases/profile/get_payment_change_request_usecase.dart';
+import '../../../../domain/usecases/profile/submit_payment_change_request_usecase.dart';
+import '../../../../domain/usecases/notifications/get_notifications_usecase.dart';
+import '../../../../domain/usecases/notifications/mark_notification_read_usecase.dart';
+import '../../../../domain/usecases/notifications/get_unread_notifications_count_usecase.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../orders/controllers/orders_controller.dart';
 import '../../earnings/controllers/earnings_controller.dart';
@@ -61,6 +69,7 @@ class MainLayoutBinding extends Bindings {
     Get.lazyPut<OrderRemoteDataSource>(() => OrderRemoteDataSourceImpl(dioClient));
     Get.lazyPut<EarningsRemoteDataSource>(() => EarningsRemoteDataSourceImpl(dioClient));
     Get.lazyPut<ProfileRemoteDataSource>(() => ProfileRemoteDataSourceImpl(dioClient));
+    Get.lazyPut<NotificationsRemoteDataSource>(() => NotificationsRemoteDataSourceImpl(dioClient));
 
     // Repositories
     Get.lazyPut<DashboardRepository>(() => DashboardRepositoryImpl(
@@ -76,6 +85,9 @@ class MainLayoutBinding extends Bindings {
     Get.lazyPut<ProfileRepository>(() => ProfileRepositoryImpl(
           remoteDataSource: Get.find<ProfileRemoteDataSource>(),
           localDataSource: localDataSource,
+        ));
+    Get.lazyPut<NotificationsRepository>(() => NotificationsRepositoryImpl(
+          remoteDataSource: Get.find<NotificationsRemoteDataSource>(),
         ));
 
     // UseCases
@@ -111,6 +123,11 @@ class MainLayoutBinding extends Bindings {
     Get.lazyPut(() => UpdateVehicleUseCase(Get.find<ProfileRepository>()));
     Get.lazyPut(() => GetSettingsUseCase(Get.find<ProfileRepository>()));
     Get.lazyPut(() => UpdateSettingsUseCase(Get.find<ProfileRepository>()));
+    Get.lazyPut(() => GetPaymentChangeRequestUseCase(Get.find<ProfileRepository>()));
+    Get.lazyPut(() => SubmitPaymentChangeRequestUseCase(Get.find<ProfileRepository>()));
+    Get.lazyPut(() => GetNotificationsUseCase(Get.find<NotificationsRepository>()));
+    Get.lazyPut(() => MarkNotificationReadUseCase(Get.find<NotificationsRepository>()));
+    Get.lazyPut(() => GetUnreadNotificationsCountUseCase(Get.find<NotificationsRepository>()));
 
     // Module Controllers
     Get.lazyPut<DashboardController>(() => DashboardController(
@@ -154,6 +171,8 @@ class MainLayoutBinding extends Bindings {
           updateSettingsUseCase: Get.find<UpdateSettingsUseCase>(),
           getDashboardSummaryUseCase: Get.find<GetDashboardSummaryUseCase>(),
           getRiderRevenueUseCase: Get.find<GetRiderRevenueUseCase>(),
+          getPaymentChangeRequestUseCase: Get.find<GetPaymentChangeRequestUseCase>(),
+          submitPaymentChangeRequestUseCase: Get.find<SubmitPaymentChangeRequestUseCase>(),
         ));
   }
 }

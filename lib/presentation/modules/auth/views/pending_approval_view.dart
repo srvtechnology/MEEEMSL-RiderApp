@@ -6,6 +6,7 @@ import '../../../../core/theme/text_styles.dart';
 import '../../../../core/widgets/custom_button.dart';
 import '../../../../core/widgets/custom_card.dart';
 import '../../../../core/widgets/status_badge.dart';
+import '../../../routes/app_routes.dart';
 import '../controllers/pending_approval_controller.dart';
 
 class PendingApprovalView extends GetView<PendingApprovalController> {
@@ -66,6 +67,15 @@ class PendingApprovalView extends GetView<PendingApprovalController> {
                 const SizedBox(height: 24),
 
                 // 5. Action Buttons
+                if (rider != null && !rider.onboardingCompleted) ...[
+                  CustomButton(
+                    text: 'Complete Onboarding',
+                    icon: Icons.assignment_outlined,
+                    onPressed: () => Get.offAllNamed(AppRoutes.onboarding),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+
                 CustomButton(
                   text: controller.isChecking.value ? 'Checking Status...' : 'Check Approval Status',
                   icon: Icons.refresh_rounded,

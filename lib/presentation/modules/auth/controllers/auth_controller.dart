@@ -816,8 +816,8 @@ class AuthController extends GetxController {
       return;
     }
 
-    // 2. If onboarding was completed or status is pending review, show Pending Approval
-    if (rider.onboardingCompleted || rider.status.toUpperCase() == 'PENDING') {
+    // 2. Only if onboarding was completely done, show Pending Approval (Application Status)
+    if (rider.onboardingCompleted) {
       _safeNavigate(AppRoutes.pendingApproval, offAll: true);
       return;
     }

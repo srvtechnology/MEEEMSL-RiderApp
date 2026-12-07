@@ -10,7 +10,8 @@ import '../controllers/dashboard_controller.dart';
 import '../widgets/active_delivery_card.dart';
 import '../widgets/incoming_offer_card.dart';
 import '../widgets/telemetry_radar_card.dart';
-// import '../../../routes/app_routes.dart';
+import '../../../routes/app_routes.dart';
+import '../../main_layout/controllers/main_layout_controller.dart';
 import '../../../../domain/entities/order_entity.dart';
 
 /// Redesigned Rider App Dashboard
@@ -119,12 +120,52 @@ class DashboardView extends GetView<DashboardController> {
           ),
         ],
       ),
-      // actions: [
-      //   IconButton(
-      //     icon: const Icon(Icons.notifications_none_rounded, size: 24),
-      //     onPressed: () => Get.toNamed(AppRoutes.notifications),
-      //   ),
-      // ],
+      actions: [
+        IconButton(
+          tooltip: 'Notifications',
+          onPressed: () => Get.toNamed(AppRoutes.notifications),
+          icon: Builder(
+            builder: (_) {
+              if (!Get.isRegistered<MainLayoutController>()) {
+                return const Icon(Icons.notifications_none_rounded, size: 24);
+              }
+              final mainCtrl = Get.find<MainLayoutController>();
+              return Obx(() {
+                final count = mainCtrl.unreadNotificationsCount.value;
+                return Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    const Icon(Icons.notifications_none_rounded, size: 24),
+                    if (count > 0)
+                      Positioned(
+                        right: -4,
+                        top: -4,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: AppColors.error,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+                          child: Center(
+                            child: Text(
+                              count > 99 ? '99+' : '$count',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              });
+            },
+          ),
+        ),
+      ],
     );
   }
 

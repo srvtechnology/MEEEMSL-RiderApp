@@ -7,6 +7,7 @@ import '../../domain/entities/operating_zone_entity.dart';
 import '../../domain/entities/payout_info_entity.dart';
 import '../../domain/entities/vehicle_entity.dart';
 import '../../domain/entities/rider_settings_entity.dart';
+import '../../domain/entities/payment_lock_entity.dart';
 import '../../domain/repositories/profile_repository.dart';
 import '../datasources/auth_local_datasource.dart';
 import '../datasources/profile_remote_datasource.dart';
@@ -115,6 +116,36 @@ class ProfileRepositoryImpl implements ProfileRepository {
     try {
       final updated = await remoteDataSource.updatePayoutInfo(PayoutInfoModel.fromEntity(payoutInfo));
       return Right(updated);
+    } on ServerException catch (e) {
+      return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
+    } catch (e) {
+      return Left(ServerFailure(message: e.toString()));
+    }
+  }
+
+  @override
+  Future<Either<Failure, PaymentChangeRequestOverviewEntity>> getPaymentChangeRequest() async {
+    try {
+      final overview = await remoteDataSource.getPaymentChangeRequest();
+      return Right(overview);
+    } on ServerException catch (e) {
+      return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
+    } catch (e) {
+      return Left(ServerFailure(message: e.toString()));
+    }
+  }
+
+  @override
+  Future<Either<Failure, SubmitPaymentChangeRequestResultEntity>> submitPaymentChangeRequest({
+    required String reason,
+    String? requesterEmail,
+  }) async {
+    try {
+      final result = await remoteDataSource.submitPaymentChangeRequest(
+        reason: reason,
+        requesterEmail: requesterEmail,
+      );
+      return Right(result);
     } on ServerException catch (e) {
       return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
     } catch (e) {

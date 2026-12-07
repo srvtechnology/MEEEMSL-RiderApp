@@ -106,6 +106,22 @@ void main() {
     expect(route?.name, AppRoutes.onboarding);
   });
 
+  test('AuthGuard redirects to AppRoutes.onboarding when fresh rider status is PENDING but onboardingCompleted is false', () async {
+    await storage.write(AppConstants.tokenKey, 'mock_valid_token');
+    final riderData = {
+      'id': 'rider_fresh',
+      'name': 'Fresh Rider',
+      'isApproved': false,
+      'status': 'PENDING',
+      'onboardingCompleted': false,
+    };
+    await storage.write(AppConstants.riderProfileKey, jsonEncode(riderData));
+
+    final route = guard.redirect('/main');
+    expect(route, isNotNull);
+    expect(route?.name, AppRoutes.onboarding);
+  });
+
   test('AuthGuard redirects to AppRoutes.login when rider is suspended', () async {
     await storage.write(AppConstants.tokenKey, 'mock_valid_token');
     final riderData = {

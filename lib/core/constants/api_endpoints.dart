@@ -150,13 +150,39 @@ class ApiEndpoints {
     return cleanPath == terms;
   }
 
-  /// Returns true if [path] is documented in Part 1, Part 2, Part 6, Part 8, or Legal endpoints.
+  // Shared Partner & v1 Notifications Endpoints (Cross-Role)
+  static const String partnerPaymentChangeRequest = '/mobileapi/partner/payment-change-request';
+  static const String v1Notifications = '/mobileapi/v1/notifications';
+  static const String v1NotificationsUnreadCount = '/mobileapi/v1/notifications/unread-count';
+
+  static String get partnerPaymentChangeRequestUrl =>
+      '${ApiClient.currentBaseUrl}$partnerPaymentChangeRequest';
+  static String get v1NotificationsUrl =>
+      '${ApiClient.currentBaseUrl}$v1Notifications';
+  static String get v1NotificationsUnreadCountUrl =>
+      '${ApiClient.currentBaseUrl}$v1NotificationsUnreadCount';
+
+  /// Returns true if [path] is a shared Partner endpoint (/mobileapi/partner/*)
+  static bool isPartnerEndpoint(String path) {
+    final cleanPath = normalizePath(path);
+    return cleanPath == partnerPaymentChangeRequest;
+  }
+
+  /// Returns true if [path] is a v1 Notifications endpoint (/mobileapi/v1/notifications*)
+  static bool isV1NotificationsEndpoint(String path) {
+    final cleanPath = normalizePath(path);
+    return cleanPath == v1Notifications || cleanPath == v1NotificationsUnreadCount;
+  }
+
+  /// Returns true if [path] is documented in Part 1, Part 2, Part 6, Part 8, Legal, Partner, or v1 Notifications endpoints.
   static bool isDocumentedEndpoint(String path) {
     return isPart1Endpoint(path) ||
         isPart2Endpoint(path) ||
         isPart6Endpoint(path) ||
         isPart8Endpoint(path) ||
-        isLegalEndpoint(path);
+        isLegalEndpoint(path) ||
+        isPartnerEndpoint(path) ||
+        isV1NotificationsEndpoint(path);
   }
 
   // 4. Forgot & Reset Password

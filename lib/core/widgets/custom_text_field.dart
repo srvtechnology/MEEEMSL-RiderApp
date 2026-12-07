@@ -15,6 +15,7 @@ class CustomTextField extends StatelessWidget {
   final ValueChanged<String>? onChanged;
   final int maxLines;
   final bool readOnly;
+  final bool enabled;
   final VoidCallback? onTap;
   final bool autofocus;
   final int? maxLength;
@@ -34,6 +35,7 @@ class CustomTextField extends StatelessWidget {
     this.onChanged,
     this.maxLines = 1,
     this.readOnly = false,
+    this.enabled = true,
     this.onTap,
     this.autofocus = false,
     this.maxLength,
@@ -64,6 +66,7 @@ class CustomTextField extends StatelessWidget {
           onChanged: onChanged,
           maxLines: maxLines,
           readOnly: readOnly,
+          enabled: enabled,
           autofocus: autofocus,
           maxLength: maxLength,
           autofillHints: autofillHints,

@@ -26,7 +26,10 @@ import '../../../../domain/usecases/profile/update_vehicle_usecase.dart';
 import '../../../../domain/usecases/profile/get_settings_usecase.dart';
 import '../../../../domain/usecases/profile/update_settings_usecase.dart';
 import '../../../../domain/entities/rider_settings_entity.dart';
+import '../../../../domain/entities/payment_lock_entity.dart';
 import '../../../../domain/usecases/auth/unregister_device_token_usecase.dart';
+import '../../../../domain/usecases/profile/get_payment_change_request_usecase.dart';
+import '../../../../domain/usecases/profile/submit_payment_change_request_usecase.dart';
 import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../../../core/services/location_service.dart';
@@ -53,6 +56,8 @@ class ProfileController extends GetxController {
   final UpdateSettingsUseCase updateSettingsUseCase;
   final GetDashboardSummaryUseCase? _dashboardSummaryUseCase;
   final GetRiderRevenueUseCase? _riderRevenueUseCase;
+  final GetPaymentChangeRequestUseCase? _getPaymentChangeRequestUseCase;
+  final SubmitPaymentChangeRequestUseCase? _submitPaymentChangeRequestUseCase;
 
   ProfileController({
     required this.getProfileUseCase,
@@ -68,8 +73,12 @@ class ProfileController extends GetxController {
     required this.updateSettingsUseCase,
     GetDashboardSummaryUseCase? getDashboardSummaryUseCase,
     GetRiderRevenueUseCase? getRiderRevenueUseCase,
+    GetPaymentChangeRequestUseCase? getPaymentChangeRequestUseCase,
+    SubmitPaymentChangeRequestUseCase? submitPaymentChangeRequestUseCase,
   })  : _dashboardSummaryUseCase = getDashboardSummaryUseCase,
-        _riderRevenueUseCase = getRiderRevenueUseCase;
+        _riderRevenueUseCase = getRiderRevenueUseCase,
+        _getPaymentChangeRequestUseCase = getPaymentChangeRequestUseCase,
+        _submitPaymentChangeRequestUseCase = submitPaymentChangeRequestUseCase;
 
   GetDashboardSummaryUseCase? get dashboardSummaryUseCase =>
       _dashboardSummaryUseCase ??
@@ -83,13 +92,29 @@ class ProfileController extends GetxController {
           ? Get.find<GetRiderRevenueUseCase>()
           : null);
 
+  GetPaymentChangeRequestUseCase? get getPaymentChangeRequestUseCase =>
+      _getPaymentChangeRequestUseCase ??
+      (Get.isRegistered<GetPaymentChangeRequestUseCase>()
+          ? Get.find<GetPaymentChangeRequestUseCase>()
+          : null);
+
+  SubmitPaymentChangeRequestUseCase? get submitPaymentChangeRequestUseCase =>
+      _submitPaymentChangeRequestUseCase ??
+      (Get.isRegistered<SubmitPaymentChangeRequestUseCase>()
+          ? Get.find<SubmitPaymentChangeRequestUseCase>()
+          : null);
+
   final isLoading = false.obs;
+  final isLoadingPaymentLock = false.obs;
+  final isSubmittingPaymentChangeRequest = false.obs;
   final isDarkMode = false.obs;
   final currentDeviceId = ''.obs;
   final riderProfile = Rxn<RiderEntity>();
   final documents = <DocumentEntity>[].obs;
   final operatingZones = <OperatingZoneEntity>[].obs;
   final payoutInfo = Rxn<PayoutInfoEntity>();
+  final paymentLock = Rxn<PaymentLockEntity>();
+  final recentPaymentChangeRequests = <PaymentChangeRequestEntity>[].obs;
   final riderSettings = const RiderSettingsEntity().obs;
 
   // Real-time dynamic stats observables
@@ -285,6 +310,12 @@ class ProfileController extends GetxController {
       (failure) => null,
       (settings) {
         riderSettings.value = settings;
+        if (settings.paymentLock != null) {
+          paymentLock.value = settings.paymentLock;
+        }
+        if (settings.rider?.payoutInfo != null) {
+          payoutInfo.value = settings.rider!.payoutInfo;
+        }
         final stats = settings.stats;
         if (stats != null) {
           if (stats.completedDeliveriesCount > 0 && totalDeliveries.value == 0) {
@@ -355,6 +386,12 @@ class ProfileController extends GetxController {
       (failure) => null,
       (rider) {
         riderProfile.value = rider;
+        if (rider.paymentLock != null) {
+          paymentLock.value = rider.paymentLock;
+        }
+        if (rider.payoutInfo != null) {
+          payoutInfo.value = rider.payoutInfo;
+        }
         syncOperatingZonesWithProfile();
       },
     );
@@ -393,10 +430,100 @@ class ProfileController extends GetxController {
   Future<void> loadPayoutInfo({bool showLoading = false}) async {
     if (showLoading) isLoading.value = true;
     final result = await getPayoutInfoUseCase();
-    if (showLoading) isLoading.value = false;
     result.fold(
       (failure) => null,
       (info) => payoutInfo.value = info,
+    );
+    await loadPaymentChangeRequest(showLoading: false);
+    if (showLoading) isLoading.value = false;
+  }
+
+  String get partnerEmail {
+    final userEmail = riderSettings.value.user?.email.trim() ?? '';
+    if (userEmail.isNotEmpty) return userEmail;
+    return riderProfile.value?.email.trim() ?? '';
+  }
+
+  Future<void> loadPaymentChangeRequest({bool showLoading = false}) async {
+    final useCase = getPaymentChangeRequestUseCase;
+    if (useCase == null) return;
+
+    if (showLoading) isLoadingPaymentLock.value = true;
+    final result = await useCase();
+    if (showLoading) isLoadingPaymentLock.value = false;
+
+    result.fold(
+      (failure) => null,
+      (overview) {
+        paymentLock.value = overview.paymentLock;
+        if (overview.currentPayment != null) {
+          payoutInfo.value = overview.currentPayment;
+        }
+        recentPaymentChangeRequests.assignAll(overview.recentRequests);
+      },
+    );
+  }
+
+  Future<bool> submitPaymentChangeRequest({
+    required String reason,
+    String? requesterEmail,
+  }) async {
+    final trimmedReason = reason.trim();
+    if (trimmedReason.length < 5) {
+      Get.snackbar(
+        'Validation',
+        'Please explain why you need to update your payment / agent details (minimum 5 characters).',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
+    }
+
+    final trimmedEmail = requesterEmail?.trim() ?? '';
+    if (trimmedEmail.isNotEmpty &&
+        !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(trimmedEmail)) {
+      Get.snackbar(
+        'Validation',
+        'Please enter a valid contact email address.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
+    }
+
+    final useCase = submitPaymentChangeRequestUseCase;
+    if (useCase == null) return false;
+
+    isSubmittingPaymentChangeRequest.value = true;
+    final result = await useCase(
+      reason: trimmedReason,
+      requesterEmail: trimmedEmail.isNotEmpty ? trimmedEmail : null,
+    );
+    isSubmittingPaymentChangeRequest.value = false;
+
+    return result.fold(
+      (failure) {
+        Get.snackbar(
+          'Request Failed',
+          failure.message,
+          snackPosition: SnackPosition.BOTTOM,
+        );
+        if (failure.statusCode == 400 || failure.statusCode == 403) {
+          loadPaymentChangeRequest();
+        }
+        return false;
+      },
+      (res) {
+        paymentLock.value = res.paymentLock;
+        recentPaymentChangeRequests.removeWhere((r) => r.id == res.request.id);
+        recentPaymentChangeRequests.insert(0, res.request);
+        Get.snackbar(
+          'Request Submitted',
+          res.message,
+          snackPosition: SnackPosition.TOP,
+          backgroundColor: const Color(0xFFE8F8EE),
+          duration: const Duration(seconds: 4),
+        );
+        return true;
+      },
     );
   }
 
@@ -572,20 +699,43 @@ class ProfileController extends GetxController {
 
   // Payout Info Save
   Future<void> savePayoutInfo(PayoutInfoEntity info) async {
+    final wasUnlocked = paymentLock.value?.lockStatus == PaymentLockStatus.unlocked;
     isLoading.value = true;
     final result = await updatePayoutInfoUseCase(info);
-    isLoading.value = false;
 
-    result.fold(
-      (failure) => Get.snackbar('Error', failure.message),
-      (updated) {
+    await result.fold(
+      (failure) async {
+        isLoading.value = false;
+        Get.snackbar(
+          failure.statusCode == 403 ? 'Payment Details Locked' : 'Error',
+          failure.message,
+          snackPosition: SnackPosition.BOTTOM,
+        );
+        if (failure.statusCode == 403) {
+          await loadPaymentChangeRequest();
+        }
+      },
+      (updated) async {
         payoutInfo.value = updated;
+        // Immediately re-fetch paymentLock state so UNLOCKED transitions back to LOCKED
+        await Future.wait([
+          loadPaymentChangeRequest(),
+          _loadSettings(),
+        ]);
+        isLoading.value = false;
         if (Get.isRegistered<EarningsController>()) {
           Get.find<EarningsController>().loadAll(showLoading: false);
         }
         Get.back();
-        Get.snackbar('Payout Info Saved', 'Your payout destination details have been updated.',
-            snackPosition: SnackPosition.TOP, backgroundColor: const Color(0xFFE8F8EE));
+        Get.snackbar(
+          wasUnlocked ? 'Payout Updated & Re-Locked' : 'Payout Info Saved',
+          wasUnlocked
+              ? 'Your payout details have been updated and automatically locked again for security.'
+              : 'Your payout destination details have been updated.',
+          snackPosition: SnackPosition.TOP,
+          backgroundColor: const Color(0xFFE8F8EE),
+          duration: const Duration(seconds: 4),
+        );
       },
     );
   }

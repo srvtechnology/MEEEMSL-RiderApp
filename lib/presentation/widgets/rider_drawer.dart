@@ -150,6 +150,37 @@ class RiderDrawer extends StatelessWidget {
                     Get.toNamed(AppRoutes.payoutInfo);
                   },
                 ),
+                ListTile(
+                  leading: const Icon(Icons.notifications_outlined, color: AppColors.primary),
+                  title: const Text('Notifications', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                  trailing: Get.isRegistered<MainLayoutController>()
+                      ? Obx(() {
+                          final count = Get.find<MainLayoutController>()
+                              .unreadNotificationsCount
+                              .value;
+                          if (count <= 0) return const SizedBox.shrink();
+                          return Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: AppColors.error,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              count > 99 ? '99+' : '$count',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          );
+                        })
+                      : null,
+                  onTap: () {
+                    Get.back();
+                    Get.toNamed(AppRoutes.notifications);
+                  },
+                ),
               ],
             ),
           ),

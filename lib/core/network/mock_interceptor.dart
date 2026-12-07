@@ -395,7 +395,17 @@ class MockInterceptor extends Interceptor {
               'mobileMoneyOption': null,
               'mobileNumber': null,
               'agentNumber': null,
-            }
+            },
+            'paymentLock': {
+              'isAccepted': true,
+              'isLocked': true,
+              'lockStatus': 'LOCKED',
+              'activeRequestId': null,
+              'unlockExpiresAt': null,
+              'pendingRequest': null,
+              'lastRejectedRequest': null,
+              'officialSupportEmail': 'support@meeemsl.com',
+            },
           }
         },
       ));
@@ -534,6 +544,16 @@ class MockInterceptor extends Interceptor {
                 'lastActiveAt': '2026-08-27T10:30:00.000Z',
               }
             ],
+            'paymentLock': {
+              'isAccepted': true,
+              'isLocked': true,
+              'lockStatus': 'LOCKED',
+              'activeRequestId': null,
+              'unlockExpiresAt': null,
+              'pendingRequest': null,
+              'lastRejectedRequest': null,
+              'officialSupportEmail': 'support@meeemsl.com',
+            },
             // Part 3 Section 4.1: Rider Settings & Stats
             'stats': {
               'totalEarnings': 640.00,
@@ -780,6 +800,26 @@ class MockInterceptor extends Interceptor {
       return _resolve(handler, _handleRevenueEndpoint(options));
     }
 
+    if (path.contains('/mobileapi/partner/payment-change-request') ||
+        path.endsWith('/payment-change-request')) {
+      final resp = _handlePaymentChangeRequestEndpoint(options);
+      if ((resp.statusCode ?? 200) >= 400) {
+        return handler.reject(
+          DioException(
+            requestOptions: options,
+            response: resp,
+            type: DioExceptionType.badResponse,
+          ),
+          true,
+        );
+      }
+      return _resolve(handler, resp);
+    }
+
+    if (path.contains('/mobileapi/v1/notifications')) {
+      return _resolve(handler, _handleV1NotificationsEndpoint(options));
+    }
+
     // Part 2: Delivery Orders (Section 3, 4, 5, 6)
     if (path.contains('/orders')) {
       return _resolve(handler, _handleOrdersEndpoint(options));
@@ -980,6 +1020,15 @@ class MockInterceptor extends Interceptor {
 
     if (path.contains(ApiEndpoints.revenue) || path.endsWith('/revenue')) {
       return _handleRevenueEndpoint(options);
+    }
+
+    if (path.contains('/mobileapi/partner/payment-change-request') ||
+        path.endsWith('/payment-change-request')) {
+      return _handlePaymentChangeRequestEndpoint(options);
+    }
+
+    if (path.contains('/mobileapi/v1/notifications')) {
+      return _handleV1NotificationsEndpoint(options);
     }
 
     // Part 2: Delivery Orders (Section 3, 4, 5, 6)
@@ -2214,6 +2263,158 @@ class MockInterceptor extends Interceptor {
         'success': true,
         'documentType': type,
         'data': data,
+      },
+    );
+  }
+
+  static Response _handlePaymentChangeRequestEndpoint(RequestOptions options) {
+    if (options.method.toUpperCase() == 'POST') {
+      final body = options.data is Map ? options.data as Map : {};
+      final reason = (body['reason'] ?? '').toString().trim();
+      if (reason.length < 5) {
+        return Response(
+          requestOptions: options,
+          statusCode: 400,
+          data: {
+            'success': false,
+            'error': 'Please explain why you need to update your payment / agent details (minimum 5 characters).',
+          },
+        );
+      }
+      final now = DateTime.now().toUtc().toIso8601String();
+      return Response(
+        requestOptions: options,
+        statusCode: 200,
+        data: {
+          'success': true,
+          'message': 'Official payment change request submitted. Admin has been notified via email, SMS, and dashboard notification.',
+          'data': {
+            'request': {
+              'id': 'cm_req_mock_1',
+              'userId': 'cm7abc123000',
+              'partnerType': 'RIDER',
+              'partnerId': 'cm7rider0001',
+              'partnerName': 'Ibrahim Koroma',
+              'status': 'PENDING',
+              'reason': reason,
+              'requesterEmail': body['requesterEmail'] ?? 'rider.ibrahim@example.com',
+              'requesterPhone': '+23276123456',
+              'createdAt': now,
+              'updatedAt': now,
+            },
+            'paymentLock': {
+              'isAccepted': true,
+              'isLocked': true,
+              'lockStatus': 'PENDING_REQUEST',
+              'activeRequestId': null,
+              'unlockExpiresAt': null,
+              'pendingRequest': {
+                'id': 'cm_req_mock_1',
+                'reason': reason,
+                'createdAt': now,
+              },
+              'lastRejectedRequest': null,
+              'officialSupportEmail': 'support@meeemsl.com',
+            },
+          },
+        },
+      );
+    }
+
+    return Response(
+      requestOptions: options,
+      statusCode: 200,
+      data: {
+        'success': true,
+        'data': {
+          'partnerType': 'RIDER',
+          'partnerId': 'cm7rider0001',
+          'partnerName': 'Ibrahim Koroma',
+          'currentPayment': {
+            'paymentOption': 'Bank',
+            'preferredPayoutMethod': 'Bank Transfer',
+            'mobileMoneyOption': null,
+            'mobileNumber': null,
+            'agentNumber': null,
+            'bankName': 'Rokel Commercial Bank',
+            'bankAddress': 'Freetown Central',
+            'accountHolderName': 'Mohamed Kamara',
+            'accountNumber': '012345678901',
+            'bbanNumber': 'SL0010001000123456789',
+            'branchName': 'Freetown Main',
+          },
+          'paymentLock': {
+            'isAccepted': true,
+            'isLocked': true,
+            'lockStatus': 'LOCKED',
+            'activeRequestId': null,
+            'unlockExpiresAt': null,
+            'pendingRequest': null,
+            'lastRejectedRequest': null,
+            'officialSupportEmail': 'support@meeemsl.com',
+          },
+          'recentRequests': const [],
+        },
+      },
+    );
+  }
+
+  static Response _handleV1NotificationsEndpoint(RequestOptions options) {
+    final path = options.path;
+    if (path.endsWith('/unread-count')) {
+      return Response(
+        requestOptions: options,
+        statusCode: 200,
+        data: {
+          'success': true,
+          'data': {
+            'unread_count': 1,
+            'in_app_unread_count': 1,
+            'has_critical': false,
+          },
+        },
+      );
+    }
+
+    if (options.method.toUpperCase() == 'POST') {
+      return Response(
+        requestOptions: options,
+        statusCode: 200,
+        data: {
+          'success': true,
+          'data': {
+            'unread_count': 0,
+          },
+        },
+      );
+    }
+
+    return Response(
+      requestOptions: options,
+      statusCode: 200,
+      data: {
+        'success': true,
+        'data': {
+          'notifications': [
+            {
+              'id': 'cm_notif_mock_1',
+              'userId': 'cm7abc123000',
+              'title': 'Payment Info Change Approved',
+              'body': 'Your request to update your payout details has been approved by Admin.',
+              'type': 'PAYMENT_CHANGE_APPROVED',
+              'link': '/rider/settings',
+              'isRead': false,
+              'readAt': null,
+              'metadata': {
+                'requestId': 'cm_req_mock_1',
+                'partnerType': 'RIDER',
+                'status': 'APPROVED',
+              },
+              'createdAt': DateTime.now().subtract(const Duration(minutes: 10)).toUtc().toIso8601String(),
+            },
+          ],
+          'unread_count': 1,
+        },
       },
     );
   }

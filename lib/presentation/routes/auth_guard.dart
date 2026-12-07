@@ -31,7 +31,7 @@ class AuthGuard extends GetMiddleware {
         if (isApproved) {
           return null;
         }
-        if (rider.onboardingCompleted || rider.status.toUpperCase() == 'PENDING') {
+        if (rider.onboardingCompleted) {
           return const RouteSettings(name: AppRoutes.pendingApproval);
         }
         return const RouteSettings(name: AppRoutes.onboarding);

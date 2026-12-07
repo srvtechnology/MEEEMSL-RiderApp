@@ -2,6 +2,7 @@ import '../../domain/entities/rider_settings_entity.dart';
 import 'user_model.dart';
 import 'rider_model.dart';
 import 'registered_device_model.dart';
+import 'payment_lock_model.dart';
 
 class NotificationsSettingsModel extends NotificationsSettingsEntity {
   const NotificationsSettingsModel({
@@ -147,6 +148,7 @@ class RiderSettingsModel extends RiderSettingsEntity {
     super.navigation = const NavigationSettingsModel(),
     super.appPreferences = const AppPreferencesSettingsModel(),
     super.stats,
+    super.paymentLock,
   });
 
   factory RiderSettingsModel.fromJson(Map<String, dynamic> json) {
@@ -185,6 +187,10 @@ class RiderSettingsModel extends RiderSettingsEntity {
         ? RiderStatsModel.fromJson(json['stats'] as Map<String, dynamic>)
         : null;
 
+    final paymentLock = json['paymentLock'] is Map<String, dynamic>
+        ? PaymentLockModel.fromJson(json['paymentLock'] as Map<String, dynamic>)
+        : null;
+
     return RiderSettingsModel(
       user: user,
       rider: rider,
@@ -193,6 +199,7 @@ class RiderSettingsModel extends RiderSettingsEntity {
       navigation: nav,
       appPreferences: prefs,
       stats: stats,
+      paymentLock: paymentLock,
     );
   }
 
@@ -210,6 +217,11 @@ class RiderSettingsModel extends RiderSettingsEntity {
       'appPreferences': AppPreferencesSettingsModel.fromEntity(appPreferences).toJson(),
       if (stats != null)
         'stats': (stats is RiderStatsModel ? stats as RiderStatsModel : RiderStatsModel.fromEntity(stats!)).toJson(),
+      if (paymentLock != null)
+        'paymentLock': (paymentLock is PaymentLockModel
+                ? paymentLock as PaymentLockModel
+                : PaymentLockModel.fromEntity(paymentLock!))
+            .toJson(),
     };
   }
 
@@ -222,6 +234,7 @@ class RiderSettingsModel extends RiderSettingsEntity {
       navigation: entity.navigation,
       appPreferences: entity.appPreferences,
       stats: entity.stats != null ? RiderStatsModel.fromEntity(entity.stats!) : null,
+      paymentLock: entity.paymentLock,
     );
   }
 }

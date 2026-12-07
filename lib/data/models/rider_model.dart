@@ -2,6 +2,7 @@ import 'dart:convert';
 import '../../domain/entities/rider_entity.dart';
 import 'vehicle_model.dart';
 import 'payout_info_model.dart';
+import 'payment_lock_model.dart';
 
 class RiderModel extends RiderEntity {
   const RiderModel({
@@ -35,6 +36,7 @@ class RiderModel extends RiderEntity {
     super.vehicle,
     super.payoutInfo,
     super.operatingZones,
+    super.paymentLock,
   });
 
   factory RiderModel.fromJson(Map<String, dynamic> json, [Map<String, dynamic>? userJson]) {
@@ -292,6 +294,11 @@ class RiderModel extends RiderEntity {
               ?.map((e) => e.toString())
               .toList() ??
           const [],
+      paymentLock: (json['paymentLock'] is Map<String, dynamic>)
+          ? PaymentLockModel.fromJson(json['paymentLock'] as Map<String, dynamic>)
+          : (rider['paymentLock'] is Map<String, dynamic>)
+              ? PaymentLockModel.fromJson(rider['paymentLock'] as Map<String, dynamic>)
+              : null,
     );
   }
 
@@ -330,6 +337,11 @@ class RiderModel extends RiderEntity {
           : null,
       if (payoutInfo != null) ...PayoutInfoModel.fromEntity(payoutInfo!).toPayload(),
       'operatingZones': operatingZones,
+      if (paymentLock != null)
+        'paymentLock': (paymentLock is PaymentLockModel
+                ? paymentLock as PaymentLockModel
+                : PaymentLockModel.fromEntity(paymentLock!))
+            .toJson(),
     };
   }
 
@@ -365,6 +377,7 @@ class RiderModel extends RiderEntity {
       vehicle: entity.vehicle,
       payoutInfo: entity.payoutInfo,
       operatingZones: entity.operatingZones,
+      paymentLock: entity.paymentLock,
     );
   }
 }

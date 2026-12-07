@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'vehicle_entity.dart';
 import 'payout_info_entity.dart';
+import 'payment_lock_entity.dart';
 
 class RiderEntity extends Equatable {
   final String id;
@@ -37,6 +38,7 @@ class RiderEntity extends Equatable {
   final VehicleEntity? vehicle;
   final PayoutInfoEntity? payoutInfo;
   final List<String> operatingZones;
+  final PaymentLockEntity? paymentLock;
 
   const RiderEntity({
     required this.id,
@@ -69,6 +71,7 @@ class RiderEntity extends Equatable {
     this.vehicle,
     this.payoutInfo,
     this.operatingZones = const [],
+    this.paymentLock,
   });
 
   RiderEntity copyWith({
@@ -102,6 +105,7 @@ class RiderEntity extends Equatable {
     VehicleEntity? vehicle,
     PayoutInfoEntity? payoutInfo,
     List<String>? operatingZones,
+    PaymentLockEntity? paymentLock,
   }) {
     return RiderEntity(
       id: id ?? this.id,
@@ -134,6 +138,7 @@ class RiderEntity extends Equatable {
       vehicle: vehicle ?? this.vehicle,
       payoutInfo: payoutInfo ?? this.payoutInfo,
       operatingZones: operatingZones ?? this.operatingZones,
+      paymentLock: paymentLock ?? this.paymentLock,
     );
   }
 
@@ -169,5 +174,6 @@ class RiderEntity extends Equatable {
         vehicle,
         payoutInfo,
         operatingZones,
+        paymentLock,
       ];
 }

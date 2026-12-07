@@ -35,6 +35,13 @@ class PendingApprovalController extends GetxController {
   void onInit() {
     super.onInit();
     _loadCachedData();
+    // If rider has not completed onboarding, redirect to onboarding wizard
+    if (riderProfile.value != null && !riderProfile.value!.onboardingCompleted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        Get.offAllNamed(AppRoutes.onboarding);
+      });
+      return;
+    }
     checkApprovalStatus(silent: true);
   }
 
@@ -93,6 +100,12 @@ class PendingApprovalController extends GetxController {
             duration: const Duration(seconds: 4),
           );
           Get.offAllNamed(AppRoutes.main);
+          return;
+        }
+
+        // Only show Application Status if onboarding has actually been completed
+        if (!rider.onboardingCompleted) {
+          Get.offAllNamed(AppRoutes.onboarding);
           return;
         }
 

@@ -757,8 +757,8 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
         final data = response.data['data'] as Map<String, dynamic>? ??
             response.data as Map<String, dynamic>;
         final riderData = Map<String, dynamic>.from(data['rider'] as Map<String, dynamic>? ?? data);
-        if (data.containsKey('onboardingCompleted') && !riderData.containsKey('onboardingCompleted')) {
-          riderData['onboardingCompleted'] = data['onboardingCompleted'];
+        if (!riderData.containsKey('onboardingCompleted')) {
+          riderData['onboardingCompleted'] = data['onboardingCompleted'] ?? true;
         }
         return RiderModel.fromJson(riderData);
       }

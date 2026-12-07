@@ -2,6 +2,7 @@ import 'package:equatable/equatable.dart';
 import 'user_entity.dart';
 import 'rider_entity.dart';
 import 'registered_device_entity.dart';
+import 'payment_lock_entity.dart';
 
 class NotificationsSettingsEntity extends Equatable {
   final bool orderAlerts;
@@ -126,6 +127,7 @@ class RiderSettingsEntity extends Equatable {
   final NavigationSettingsEntity navigation;
   final AppPreferencesSettingsEntity appPreferences;
   final RiderStatsEntity? stats;
+  final PaymentLockEntity? paymentLock;
 
   const RiderSettingsEntity({
     this.user,
@@ -135,6 +137,7 @@ class RiderSettingsEntity extends Equatable {
     this.navigation = const NavigationSettingsEntity(),
     this.appPreferences = const AppPreferencesSettingsEntity(),
     this.stats,
+    this.paymentLock,
   });
 
   RiderSettingsEntity copyWith({
@@ -145,6 +148,7 @@ class RiderSettingsEntity extends Equatable {
     NavigationSettingsEntity? navigation,
     AppPreferencesSettingsEntity? appPreferences,
     RiderStatsEntity? stats,
+    PaymentLockEntity? paymentLock,
   }) {
     return RiderSettingsEntity(
       user: user ?? this.user,
@@ -154,6 +158,7 @@ class RiderSettingsEntity extends Equatable {
       navigation: navigation ?? this.navigation,
       appPreferences: appPreferences ?? this.appPreferences,
       stats: stats ?? this.stats,
+      paymentLock: paymentLock ?? this.paymentLock,
     );
   }
 
@@ -166,5 +171,6 @@ class RiderSettingsEntity extends Equatable {
         navigation,
         appPreferences,
         stats,
+        paymentLock,
       ];
 }

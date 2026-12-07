@@ -1,16 +1,35 @@
 import 'package:get/get.dart';
+import '../../../../domain/usecases/notifications/get_unread_notifications_count_usecase.dart';
 import '../../orders/controllers/orders_controller.dart';
 import '../../earnings/controllers/earnings_controller.dart';
 import '../../profile/controllers/profile_controller.dart';
 
 class MainLayoutController extends GetxController {
   final currentIndex = 0.obs;
-  final unreadNotificationsCount = 2.obs;
+  final unreadNotificationsCount = 0.obs;
   final hasActiveOrder = true.obs;
 
   /// Tracks which bottom-nav tabs have been visited so unvisited tabs are
   /// lazy-mounted on first tap instead of firing all 4 modules' APIs at startup.
   final visitedTabs = <int>{0}.obs;
+
+  @override
+  void onInit() {
+    super.onInit();
+    refreshUnreadNotificationsCount();
+  }
+
+  Future<void> refreshUnreadNotificationsCount() async {
+    if (!Get.isRegistered<GetUnreadNotificationsCountUseCase>()) return;
+    final useCase = Get.find<GetUnreadNotificationsCountUseCase>();
+    final result = await useCase();
+    result.fold(
+      (_) => null,
+      (count) {
+        unreadNotificationsCount.value = count.unreadCount;
+      },
+    );
+  }
 
   void changeTab(int index) {
     final wasAlreadyVisited = visitedTabs.contains(index);
