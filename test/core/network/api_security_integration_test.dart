@@ -22,7 +22,12 @@ import 'package:meeem_rider/core/services/device_info_service.dart';
 import 'package:meeem_rider/core/services/rider_delivery_service.dart';
 import 'package:meeem_rider/core/utils/formatters.dart';
 import 'package:meeem_rider/core/utils/secure_utils.dart';
+import 'package:meeem_rider/core/utils/validators.dart';
 import 'package:meeem_rider/data/datasources/auth_remote_datasource.dart';
+import 'package:meeem_rider/data/datasources/profile_remote_datasource.dart';
+import 'package:meeem_rider/data/models/rider_model.dart';
+import 'package:meeem_rider/domain/entities/rider_entity.dart';
+import 'package:meeem_rider/domain/entities/rider_settings_entity.dart';
 import 'package:meeem_rider/domain/repositories/auth_repository.dart';
 import 'package:meeem_rider/domain/usecases/auth/login_usecase.dart';
 import 'package:meeem_rider/domain/usecases/auth/login_with_email_password_usecase.dart';
@@ -38,12 +43,38 @@ import 'package:meeem_rider/domain/usecases/auth/verify_2fa_otp_usecase.dart';
 import 'package:meeem_rider/domain/usecases/auth/verify_otp_usecase.dart';
 import 'package:meeem_rider/domain/usecases/auth/verify_phone_otp_usecase.dart';
 import 'package:meeem_rider/domain/usecases/auth/verify_registration_otp_usecase.dart';
+import 'package:meeem_rider/domain/usecases/profile/get_documents_usecase.dart';
+import 'package:meeem_rider/domain/usecases/profile/get_operating_zones_usecase.dart';
+import 'package:meeem_rider/domain/usecases/profile/get_payout_info_usecase.dart';
+import 'package:meeem_rider/domain/usecases/profile/get_profile_usecase.dart';
+import 'package:meeem_rider/domain/usecases/profile/get_settings_usecase.dart';
+import 'package:meeem_rider/domain/usecases/profile/update_operating_zones_usecase.dart';
+import 'package:meeem_rider/domain/usecases/profile/update_payout_info_usecase.dart';
+import 'package:meeem_rider/domain/usecases/profile/update_profile_usecase.dart';
+import 'package:meeem_rider/domain/usecases/profile/update_settings_usecase.dart';
+import 'package:meeem_rider/domain/usecases/profile/update_vehicle_usecase.dart';
+import 'package:meeem_rider/domain/usecases/profile/upload_document_usecase.dart';
 import 'package:meeem_rider/presentation/modules/auth/controllers/auth_controller.dart';
+import 'package:meeem_rider/presentation/modules/auth/views/forgot_password_view.dart';
+import 'package:meeem_rider/presentation/modules/auth/views/login_view.dart';
 import 'package:meeem_rider/presentation/modules/auth/views/otp_view.dart';
+import 'package:meeem_rider/presentation/modules/auth/views/register_view.dart';
+import 'package:meeem_rider/presentation/modules/profile/controllers/profile_controller.dart';
 import 'package:meeem_rider/presentation/routes/app_routes.dart';
 
 class MockAuthRepository extends Mock implements AuthRepository {}
 class MockDeviceInfoService extends Mock implements DeviceInfoService {}
+class MockGetProfileUseCase extends Mock implements GetProfileUseCase {}
+class MockUpdateProfileUseCase extends Mock implements UpdateProfileUseCase {}
+class MockGetDocumentsUseCase extends Mock implements GetDocumentsUseCase {}
+class MockUploadDocumentUseCase extends Mock implements UploadDocumentUseCase {}
+class MockGetOperatingZonesUseCase extends Mock implements GetOperatingZonesUseCase {}
+class MockUpdateOperatingZonesUseCase extends Mock implements UpdateOperatingZonesUseCase {}
+class MockGetPayoutInfoUseCase extends Mock implements GetPayoutInfoUseCase {}
+class MockUpdatePayoutInfoUseCase extends Mock implements UpdatePayoutInfoUseCase {}
+class MockUpdateVehicleUseCase extends Mock implements UpdateVehicleUseCase {}
+class MockGetSettingsUseCase extends Mock implements GetSettingsUseCase {}
+class MockUpdateSettingsUseCase extends Mock implements UpdateSettingsUseCase {}
 
 class _StubHttpAdapter implements dio.HttpClientAdapter {
   final Future<dio.ResponseBody> Function(dio.RequestOptions options) onFetch;
@@ -532,9 +563,24 @@ void main() {
       controller.cancelAllSecurityTimers();
     });
 
+    setUpAll(() async {
+      registerFallbackValue(const RiderEntity(
+        id: 'fallback',
+        name: 'Fallback',
+        phone: '+23276886661',
+        email: '',
+        avatar: '',
+        rating: 5.0,
+        totalTrips: 0,
+        isOnline: false,
+        walletBalance: 0,
+        approvalStatus: 'APPROVED',
+      ));
+    });
+
     test('Daily OTP limit marks dailyOtpLimitReached and blocks resend', () async {
       controller.phoneTextController.text = '79494127';
-      when(() => mockRepo.sendPhoneOtp('+23279494127')).thenAnswer(
+      when(() => mockRepo.sendPhoneOtp('+23279494127', phoneCountryCode: '+232')).thenAnswer(
         (_) async => const Left(RateLimitFailure(
           message: 'Daily OTP verification limit (9/day) reached for this phone number. Please try again tomorrow.',
           cooldownSeconds: 0,
@@ -577,6 +623,374 @@ void main() {
         find.text('Too many failed attempts. Try again in 15 minute(s).'),
         findsOneWidget,
       );
+    });
+  });
+
+  group('2026-12-07 Rider Security Patch Updates', () {
+    test('Phone normalization & validation strictly enforces +232 & +91 rules with smart formats', () {
+      // Sierra Leone (+232): 7-9 national digits, leading 0, 00232, +2320...
+      expect(Formatters.toE164Phone('76886661', countryCode: '+232'), equals('+23276886661'));
+      expect(Formatters.toE164Phone('076886661', countryCode: '+232'), equals('+23276886661'));
+      expect(Formatters.toE164Phone('0023276886661', countryCode: '+232'), equals('+23276886661'));
+      expect(Formatters.toE164Phone('+232076886661', countryCode: '+232'), equals('+23276886661'));
+      expect(Validators.validatePhone('7688666', countryCode: '+232'), isNull); // 7-digit SL
+      expect(Validators.validatePhone('076886661', countryCode: '+232'), isNull); // leading 0
+
+      // India (+91): 10 national digits, leading 0, 0091, auto-detect [6-9]xxxxxxxxx, leading 91 safety
+      expect(Formatters.toE164Phone('8420863609', countryCode: '+232'), equals('+918420863609'));
+      expect(Formatters.toE164Phone('08420863609', countryCode: '+91'), equals('+918420863609'));
+      expect(Formatters.toE164Phone('00918420863609', countryCode: '+232'), equals('+918420863609'));
+      expect(Formatters.toE164Phone('918420863609', countryCode: '+91'), equals('+918420863609'));
+      expect(Formatters.toE164Phone('9163123456', countryCode: '+91'), equals('+919163123456'));
+      expect(Validators.validatePhone('8420863609', countryCode: '+232'), isNull);
+      expect(Validators.validatePhone('9163123456', countryCode: '+91'), isNull);
+
+      // Unsupported country codes rejected
+      expect(Validators.validatePhone('+14155551234'), equals(Validators.unsupportedCountryError));
+      expect(Validators.validatePhone('+447700900077'), equals(Validators.unsupportedCountryError));
+      expect(Validators.validatePhone('00447700900077'), equals(Validators.unsupportedCountryError));
+      expect(Validators.validatePhone('76886661', countryCode: '+1'), equals(Validators.unsupportedCountryError));
+    });
+
+    test('Email OTP endpoints are whitelisted for live network calls and treated as auth endpoints', () {
+      expect(ApiEndpoints.isDocumentedEndpoint(ApiEndpoints.emailOtpSend), isTrue);
+      expect(ApiEndpoints.isDocumentedEndpoint(ApiEndpoints.emailOtpVerify), isTrue);
+      expect(ApiEndpoints.isDocumentedEndpoint('/mobileapi/rider/auth/email-otp/send-otp'), isTrue);
+
+      final dioInstance = dio.Dio();
+      final interceptor = ApiInterceptor(dioInstance);
+      final req = dio.RequestOptions(path: ApiEndpoints.emailOtpSend, headers: {});
+      interceptor.onRequest(req, dio.RequestInterceptorHandler());
+      expect(req.headers[AppConstants.mobileAppTokenHeader], equals(AppConstants.mobileAppToken));
+      expect(req.headers.containsKey('Authorization'), isFalse);
+    });
+
+    test('RateLimitParser handles 2026-12-07 429 burst/flood messages and 401 update-app message', () {
+      final burst = RateLimitParser.parse(
+        body: {
+          'success': false,
+          'error': 'Too many registration attempts with this name. Please wait a few minutes before trying again.',
+          'retryAfter': 180,
+        },
+      );
+      expect(burst.type, equals(RateLimitType.ipRateLimit));
+      expect(burst.retryAfter, equals(180));
+
+      final flood = RateLimitParser.parse(
+        body: {
+          'success': false,
+          'error': 'High registration traffic detected. Please wait 45 seconds and try again.',
+          'retryAfter': 45,
+        },
+      );
+      expect(flood.type, equals(RateLimitType.ipRateLimit));
+      expect(flood.cooldownSeconds, equals(45));
+
+      expect(
+        RateLimitParser.isMobileClientTokenMessage(
+          'Missing mobile client authentication token. Please update your Meeem app.',
+        ),
+        isTrue,
+      );
+    });
+
+    test('AuthRemoteDataSource sends phoneCountryCode, appVersion telemetry, and parses top-level fallback message',
+        () async {
+      final dioClient = DioClient();
+      dio.RequestOptions? lastOptions;
+      Map<String, dynamic> stubBody = {'success': true, 'data': {}};
+      int stubStatus = 200;
+
+      dioClient.dio.httpClientAdapter = _StubHttpAdapter((options) async {
+        lastOptions = options;
+        return dio.ResponseBody.fromString(
+          jsonEncode(stubBody),
+          stubStatus,
+          headers: {'content-type': ['application/json']},
+        );
+      });
+
+      final authDs = AuthRemoteDataSourceImpl(dioClient);
+
+      // 1. Register sends appVersion in body and x-platform / x-app-version / x-device-id headers
+      stubStatus = 201;
+      stubBody = {
+        'success': true,
+        'data': {'userId': 'u1', 'phone': '76886661', 'resendCooldown': 60},
+      };
+      await authDs.selfRegister(
+        name: 'Ibrahim Koroma',
+        phone: '076886661',
+        phoneCountryCode: '+232',
+        password: 'Password1!',
+        deviceId: 'dev_abc',
+        platform: 'android',
+        appVersion: '1.2.3',
+      );
+      expect((lastOptions?.data as Map)['appVersion'], equals('1.2.3'));
+      expect((lastOptions?.data as Map)['phoneCountryCode'], equals('+232'));
+      expect(lastOptions?.headers['x-platform'], equals('android'));
+      expect(lastOptions?.headers['x-app-version'], equals('1.2.3'));
+      expect(lastOptions?.headers['x-device-id'], equals('dev_abc'));
+
+      // 2. phone-otp/send-otp and phone-otp/verify-otp send phoneCountryCode
+      stubStatus = 200;
+      stubBody = {
+        'success': true,
+        'data': {'phone': '+918420863609', 'expiresIn': 600, 'resendCooldown': 60},
+      };
+      await authDs.sendPhoneOtp(phone: '+918420863609', phoneCountryCode: '+91');
+      expect((lastOptions?.data as Map)['phoneCountryCode'], equals('+91'));
+
+      stubBody = {
+        'success': true,
+        'data': {
+          'user': {'id': 'u1', 'name': 'Ibrahim', 'phone': '8420863609'},
+          'rider': {'id': 'r1', 'name': 'Ibrahim', 'phone': '8420863609'},
+          'tokens': {'accessToken': 'jwt1', 'refreshToken': 'ref1'},
+        },
+      };
+      await authDs.verifyPhoneOtp(
+        phone: '+918420863609',
+        phoneCountryCode: '+91',
+        otp: '123456',
+        deviceId: 'dev_abc',
+        platform: 'android',
+        deviceToken: 'fcm1',
+        userAgent: 'ua',
+      );
+      expect((lastOptions?.data as Map)['phoneCountryCode'], equals('+91'));
+
+      // 3. resend-otp & forgot-password preserve top-level email-only fallback message
+      stubBody = {
+        'success': true,
+        'message': 'SMS quota reached. Verification code sent to your email address only.',
+        'data': {'email': 'rider@example.com', 'resendCooldown': 60},
+      };
+      final resendRes = await authDs.resendRegistrationOtp(
+        phone: '076886661',
+        phoneCountryCode: '+232',
+        email: 'rider@example.com',
+      );
+      expect(
+        resendRes.message,
+        equals('SMS quota reached. Verification code sent to your email address only.'),
+      );
+
+      stubBody = {
+        'success': true,
+        'message': 'Password reset code sent to your email only.',
+        'data': {'identity': 'rider@example.com', 'email': 'rider@example.com'},
+      };
+      final forgotRes = await authDs.forgotPassword('rider@example.com');
+      expect(forgotRes.message, equals('Password reset code sent to your email only.'));
+
+      // 4. HTTP 401 mobile client token error throws MobileClientAuthException
+      stubStatus = 401;
+      stubBody = {
+        'success': false,
+        'error': 'Missing mobile client authentication token. Please update your Meeem app.',
+      };
+      await expectLater(
+        () => authDs.sendPhoneOtp(phone: '+23276886661', phoneCountryCode: '+232'),
+        throwsA(isA<MobileClientAuthException>()),
+      );
+    });
+
+    test('ProfileRemoteDataSource sends phoneCountryCode on PATCH /profile and POST /settings', () async {
+      final dioClient = DioClient();
+      dio.RequestOptions? lastOptions;
+
+      dioClient.dio.httpClientAdapter = _StubHttpAdapter((options) async {
+        lastOptions = options;
+        return dio.ResponseBody.fromString(
+          jsonEncode({
+            'success': true,
+            'data': {
+              'rider': {
+                'id': 'r1',
+                'name': 'Ibrahim',
+                'phone': '8420863609',
+                'phoneCountryCode': '+91',
+                'email': 'rider@example.com',
+              },
+            },
+          }),
+          200,
+          headers: {'content-type': ['application/json']},
+        );
+      });
+
+      final profileDs = ProfileRemoteDataSourceImpl(dioClient);
+
+      await profileDs.updateProfile(
+        const RiderModel(
+          id: 'r1',
+          name: 'Ibrahim',
+          phone: '08420863609',
+          phoneCountryCode: '+91',
+          email: 'rider@example.com',
+          avatar: '',
+          rating: 5.0,
+          totalTrips: 10,
+          isOnline: false,
+          walletBalance: 0,
+          approvalStatus: 'APPROVED',
+        ),
+      );
+      expect(lastOptions?.method, equals('PATCH'));
+      expect((lastOptions?.data as Map)['phoneCountryCode'], equals('+91'));
+
+      await profileDs.updateSettings(
+        phone: '076886661',
+        phoneCountryCode: '+232',
+      );
+      expect(lastOptions?.method, equals('POST'));
+      expect((lastOptions?.data as Map)['phone'], equals('076886661'));
+      expect((lastOptions?.data as Map)['phoneCountryCode'], equals('+232'));
+    });
+
+    testWidgets('ProfileController prevents clearing both email and phone and passes phoneCountryCode',
+        (tester) async {
+      await tester.pumpWidget(const GetMaterialApp(home: Scaffold(body: SizedBox())));
+      final mockUpdateProfile = MockUpdateProfileUseCase();
+      final mockUpdateSettings = MockUpdateSettingsUseCase();
+
+      final profileController = ProfileController(
+        getProfileUseCase: MockGetProfileUseCase(),
+        updateProfileUseCase: mockUpdateProfile,
+        getDocumentsUseCase: MockGetDocumentsUseCase(),
+        uploadDocumentUseCase: MockUploadDocumentUseCase(),
+        getOperatingZonesUseCase: MockGetOperatingZonesUseCase(),
+        updateOperatingZonesUseCase: MockUpdateOperatingZonesUseCase(),
+        getPayoutInfoUseCase: MockGetPayoutInfoUseCase(),
+        updatePayoutInfoUseCase: MockUpdatePayoutInfoUseCase(),
+        updateVehicleUseCase: MockUpdateVehicleUseCase(),
+        getSettingsUseCase: MockGetSettingsUseCase(),
+        updateSettingsUseCase: mockUpdateSettings,
+      );
+
+      profileController.riderProfile.value = const RiderEntity(
+        id: 'r1',
+        name: 'Ibrahim Koroma',
+        phone: '76886661',
+        phoneCountryCode: '+232',
+        email: '',
+        avatar: '',
+        rating: 5.0,
+        totalTrips: 0,
+        isOnline: false,
+        walletBalance: 0,
+        approvalStatus: 'APPROVED',
+      );
+
+      // Cannot clear both email and phone simultaneously
+      final bothCleared = await profileController.updateRiderProfile(
+        name: 'Ibrahim Koroma',
+        phone: '',
+        email: '',
+      );
+      expect(bothCleared, isFalse);
+      verifyNever(() => mockUpdateProfile(any()));
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+
+      // Duplicate phone 400 error returns exact backend message cleanly without crashing
+      when(() => mockUpdateProfile(any())).thenAnswer(
+        (_) async => const Left(ServerFailure(
+          message: 'This phone number is already registered to another account.',
+          statusCode: 400,
+        )),
+      );
+      final conflict = await profileController.updateRiderProfile(
+        name: 'Ibrahim Koroma',
+        phone: '08420863609',
+        phoneCountryCode: '+91',
+        email: '',
+      );
+      expect(conflict, isFalse);
+      verify(() => mockUpdateProfile(any())).called(1);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+
+      // updateRiderPhone invokes POST /settings with phone & phoneCountryCode
+      when(() => mockUpdateSettings(
+            phone: '076886661',
+            phoneCountryCode: '+232',
+          )).thenAnswer((_) async => const Right(RiderSettingsEntity()));
+
+      final phoneUpdated = await profileController.updateRiderPhone(
+        phone: '076886661',
+        phoneCountryCode: '+232',
+      );
+      expect(phoneUpdated, isTrue);
+      verify(() => mockUpdateSettings(phone: '076886661', phoneCountryCode: '+232')).called(1);
+
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      Get.reset();
+    });
+
+    testWidgets('RegisterView, LoginView, and ForgotPasswordView restrict country picker strictly to +232 and +91',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+      Get.testMode = true;
+
+      final mockRepo = MockAuthRepository();
+      final mockDeviceInfo = MockDeviceInfoService();
+      final authCtrl = AuthController(
+        loginUseCase: LoginUseCase(mockRepo),
+        loginWithPasswordUseCase: LoginWithPasswordUseCase(mockRepo),
+        loginWithEmailPasswordUseCase: LoginWithEmailPasswordUseCase(mockRepo),
+        sendPhoneOtpUseCase: SendPhoneOtpUseCase(mockRepo),
+        verifyPhoneOtpUseCase: VerifyPhoneOtpUseCase(mockRepo),
+        verifyOtpUseCase: VerifyOtpUseCase(mockRepo),
+        registerRiderUseCase: RegisterRiderUseCase(mockRepo),
+        submitOnboardingUseCase: SubmitOnboardingUseCase(mockRepo),
+        selfRegisterUseCase: SelfRegisterUseCase(mockRepo),
+        verifyRegistrationOtpUseCase: VerifyRegistrationOtpUseCase(mockRepo),
+        resendRegistrationOtpUseCase: ResendRegistrationOtpUseCase(mockRepo),
+        resetPasswordUseCase: ResetPasswordUseCase(mockRepo),
+        deviceInfoService: mockDeviceInfo,
+      );
+      Get.put<AuthController>(authCtrl);
+
+      // Verify RegisterView country dropdown items strictly [+232, +91]
+      await tester.pumpWidget(GetMaterialApp(key: UniqueKey(), home: const RegisterView()));
+      await tester.pumpAndSettle();
+      final regDropdown = tester.widget<DropdownButton<String>>(
+        find.byWidgetPredicate(
+          (w) => w is DropdownButton<String> && (w.items?.any((i) => i.value == '+232') ?? false),
+        ),
+      );
+      expect(regDropdown.items!.map((e) => e.value).toList(), equals(['+232', '+91']));
+
+      // Verify LoginView (Phone OTP tab) country dropdown items strictly [+232, +91]
+      authCtrl.loginTab.value = LoginTabType.phoneOtp;
+      await tester.pumpWidget(GetMaterialApp(key: UniqueKey(), home: const LoginView()));
+      await tester.pumpAndSettle();
+      final loginDropdown = tester.widget<DropdownButton<String>>(
+        find.byWidgetPredicate(
+          (w) => w is DropdownButton<String> && (w.items?.any((i) => i.value == '+232') ?? false),
+        ),
+      );
+      expect(loginDropdown.items!.map((e) => e.value).toList(), equals(['+232', '+91']));
+
+      // Verify ForgotPasswordView country dropdown items strictly [+232, +91]
+      await tester.pumpWidget(GetMaterialApp(key: UniqueKey(), home: const ForgotPasswordView()));
+      await tester.pumpAndSettle();
+      final forgotDropdown = tester.widget<DropdownButton<String>>(
+        find.byWidgetPredicate(
+          (w) => w is DropdownButton<String> && (w.items?.any((i) => i.value == '+232') ?? false),
+        ),
+      );
+      expect(forgotDropdown.items!.map((e) => e.value).toList(), equals(['+232', '+91']));
+
+      authCtrl.cancelAllSecurityTimers();
+      authCtrl.cancelTwoFactorExpiryTimer();
+      Get.reset();
     });
   });
 }

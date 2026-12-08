@@ -44,6 +44,15 @@ class ProfileRepositoryImpl implements ProfileRepository {
       final updated = await remoteDataSource.updateProfile(RiderModel.fromEntity(rider));
       await localDataSource.saveRider(updated);
       return Right(updated);
+    } on MobileClientAuthException catch (e) {
+      return Left(MobileClientAuthFailure(message: e.message, statusCode: e.statusCode));
+    } on RateLimitException catch (e) {
+      return Left(RateLimitFailure(
+        message: e.message,
+        cooldownSeconds: e.cooldownSeconds,
+        retryAfter: e.retryAfter,
+        type: e.type,
+      ));
     } on ServerException catch (e) {
       return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
     } catch (e) {
@@ -182,6 +191,9 @@ class ProfileRepositoryImpl implements ProfileRepository {
     NotificationsSettingsEntity? notifications,
     NavigationSettingsEntity? navigation,
     AppPreferencesSettingsEntity? appPreferences,
+    String? phone,
+    String? phoneCountryCode,
+    String? email,
     String? currentPassword,
     String? newPassword,
     List<String>? selectedZones,
@@ -192,12 +204,24 @@ class ProfileRepositoryImpl implements ProfileRepository {
         notifications: notifications != null ? NotificationsSettingsModel.fromEntity(notifications) : null,
         navigation: navigation != null ? NavigationSettingsModel.fromEntity(navigation) : null,
         appPreferences: appPreferences != null ? AppPreferencesSettingsModel.fromEntity(appPreferences) : null,
+        phone: phone,
+        phoneCountryCode: phoneCountryCode,
+        email: email,
         currentPassword: currentPassword,
         newPassword: newPassword,
         selectedZones: selectedZones,
         selectedLocations: selectedLocations,
       );
       return Right(updated);
+    } on MobileClientAuthException catch (e) {
+      return Left(MobileClientAuthFailure(message: e.message, statusCode: e.statusCode));
+    } on RateLimitException catch (e) {
+      return Left(RateLimitFailure(
+        message: e.message,
+        cooldownSeconds: e.cooldownSeconds,
+        retryAfter: e.retryAfter,
+        type: e.type,
+      ));
     } on ServerException catch (e) {
       return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
     } catch (e) {

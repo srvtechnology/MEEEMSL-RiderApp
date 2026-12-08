@@ -6,9 +6,14 @@ import 'package:get_storage/get_storage.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../../data/models/rider_model.dart';
 import '../../../../core/constants/app_constants.dart';
+import '../../../../core/error/failures.dart';
+import '../../../../core/network/rate_limit_parser.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/services/camera_service.dart';
+import '../../../../core/utils/formatters.dart';
 import '../../../../core/utils/image_compressor.dart';
+import '../../../../core/utils/validators.dart';
+import '../../auth/widgets/rate_limit_dialog.dart';
 import '../../../../domain/entities/rider_entity.dart';
 import '../../../../domain/entities/document_entity.dart';
 import '../../../../domain/entities/operating_zone_entity.dart';
@@ -764,23 +769,69 @@ class ProfileController extends GetxController {
     );
   }
 
+  void _handleProfileFailure(Failure failure, {String title = 'Error'}) {
+    if (failure is MobileClientAuthFailure ||
+        (failure.statusCode == 401 &&
+            RateLimitParser.isMobileClientTokenMessage(failure.message))) {
+      RateLimitDialog.showAppUpdateRequired(message: failure.message);
+      return;
+    }
+    Get.snackbar(title, failure.message, snackPosition: SnackPosition.BOTTOM);
+  }
+
   // 6.2 Update Rider Profile
-  Future<void> updateRiderProfile({
+  Future<bool> updateRiderProfile({
     required String name,
     required String phone,
+    String? phoneCountryCode,
     String? email,
     String? vehicleType,
     String? vehicleName,
     String? vehicleNumber,
   }) async {
-    if (riderProfile.value == null) return;
+    if (riderProfile.value == null) return false;
+
+    final trimmedPhone = phone.trim();
+    final trimmedEmail = (email ?? riderProfile.value!.email).trim();
+    if (trimmedPhone.isEmpty && trimmedEmail.isEmpty) {
+      Get.snackbar(
+        'Validation',
+        'You must keep either an email address or a phone number on your account.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
+    }
+
+    String? effectiveCountryCode;
+    String effectivePhone = trimmedPhone;
+    if (trimmedPhone.isNotEmpty) {
+      final selectedCode = Formatters.normalizeSupportedCountryCode(
+        phoneCountryCode ?? riderProfile.value!.phoneCountryCode,
+      );
+      final phoneError = Validators.validatePhone(
+        trimmedPhone,
+        countryCode: selectedCode,
+      );
+      if (phoneError != null) {
+        Get.snackbar('Validation', phoneError, snackPosition: SnackPosition.BOTTOM);
+        return false;
+      }
+      effectiveCountryCode = Formatters.inferCountryCode(
+        trimmedPhone,
+        fallback: selectedCode,
+      );
+      effectivePhone = Formatters.sanitizePhoneNumber(trimmedPhone);
+      if (effectivePhone.isEmpty) effectivePhone = trimmedPhone;
+    }
+
     isLoading.value = true;
 
     final current = riderProfile.value!;
     final updated = current.copyWith(
       name: name,
-      phone: phone,
-      email: email ?? current.email,
+      phone: effectivePhone,
+      phoneCountryCode: effectiveCountryCode ?? current.phoneCountryCode,
+      email: trimmedEmail,
       vehicleType: vehicleType,
       vehicleName: vehicleName,
       vehicleNumber: vehicleNumber,
@@ -789,20 +840,32 @@ class ProfileController extends GetxController {
     final result = await updateProfileUseCase(updated);
     isLoading.value = false;
 
-    result.fold(
+    return result.fold(
       (failure) {
-        final errorMsg = (failure.message.toLowerCase().contains('already in use') || failure.statusCode == 400 || failure.statusCode == 409)
-            ? 'Email already in use by another account'
-            : failure.message;
-        Get.snackbar('Error', errorMsg, snackPosition: SnackPosition.BOTTOM);
+        _handleProfileFailure(failure);
+        return false;
       },
       (res) {
         riderProfile.value = res.copyWith(
           name: res.name.isNotEmpty ? res.name : name,
-          phone: res.phone.isNotEmpty ? res.phone : phone,
-          email: email ?? (res.email.isNotEmpty ? res.email : current.email),
+          phone: res.phone.isNotEmpty ? res.phone : effectivePhone,
+          phoneCountryCode: res.phoneCountryCode ?? effectiveCountryCode ?? current.phoneCountryCode,
+          email: res.email.isNotEmpty ? res.email : trimmedEmail,
           avatar: res.avatar.isNotEmpty ? res.avatar : current.avatar,
         );
+
+        final settings = riderSettings.value;
+        if (settings.user != null) {
+          riderSettings.value = settings.copyWith(
+            user: settings.user!.copyWith(
+              name: riderProfile.value!.name,
+              phone: riderProfile.value!.phone,
+              phoneCountryCode: riderProfile.value!.phoneCountryCode ?? settings.user!.phoneCountryCode,
+              email: riderProfile.value!.email,
+            ),
+            rider: riderProfile.value,
+          );
+        }
 
         // Keep local cache fresh
         try {
@@ -819,37 +882,56 @@ class ProfileController extends GetxController {
           snackPosition: SnackPosition.TOP,
           backgroundColor: const Color(0xFFE8F8EE),
         );
+        return true;
       },
     );
   }
 
   Future<bool> updateRiderEmail(String newEmail) async {
     if (riderProfile.value == null) return false;
+    final trimmedEmail = newEmail.trim();
+    final current = riderProfile.value!;
+    if (trimmedEmail.isEmpty && current.phone.trim().isEmpty) {
+      Get.snackbar(
+        'Validation',
+        'You must keep either an email address or a phone number on your account.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
+    }
+
     isLoading.value = true;
 
-    final current = riderProfile.value!;
-    final updated = current.copyWith(email: newEmail.trim());
+    final updated = current.copyWith(email: trimmedEmail);
 
     final result = await updateProfileUseCase(updated);
     isLoading.value = false;
 
     return result.fold(
       (failure) {
-        final errorMsg = (failure.message.toLowerCase().contains('already in use') || failure.statusCode == 400 || failure.statusCode == 409)
-            ? 'Email already in use by another account'
-            : failure.message;
+        if (failure is MobileClientAuthFailure ||
+            (failure.statusCode == 401 &&
+                RateLimitParser.isMobileClientTokenMessage(failure.message))) {
+          RateLimitDialog.showAppUpdateRequired(message: failure.message);
+          return false;
+        }
+        final errorMsg = failure.message.trim().isNotEmpty
+            ? failure.message
+            : ((failure.statusCode == 400 || failure.statusCode == 409)
+                ? 'Email already in use by another account'
+                : 'Failed to update email');
         Get.snackbar('Update Failed', errorMsg, snackPosition: SnackPosition.BOTTOM);
         return false;
       },
       (res) {
         riderProfile.value = res.copyWith(
-          email: newEmail.trim(),
+          email: trimmedEmail,
         );
 
         final settings = riderSettings.value;
         if (settings.user != null) {
           riderSettings.value = settings.copyWith(
-            user: settings.user!.copyWith(email: newEmail.trim()),
+            user: settings.user!.copyWith(email: trimmedEmail),
             rider: res,
           );
         }
@@ -865,6 +947,92 @@ class ProfileController extends GetxController {
         Get.snackbar(
           'Email Updated',
           'Your email address has been updated successfully.',
+          snackPosition: SnackPosition.TOP,
+          backgroundColor: const Color(0xFFE8F8EE),
+        );
+        return true;
+      },
+    );
+  }
+
+  Future<bool> updateRiderPhone({
+    required String phone,
+    required String phoneCountryCode,
+  }) async {
+    final trimmedPhone = phone.trim();
+    final currentEmail = partnerEmail;
+    if (trimmedPhone.isEmpty && currentEmail.isEmpty) {
+      Get.snackbar(
+        'Validation',
+        'You must keep either an email address or a phone number on your account.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
+    }
+
+    final selectedCode = Formatters.normalizeSupportedCountryCode(phoneCountryCode);
+    if (trimmedPhone.isNotEmpty) {
+      final phoneError = Validators.validatePhone(
+        trimmedPhone,
+        countryCode: selectedCode,
+      );
+      if (phoneError != null) {
+        Get.snackbar('Validation', phoneError, snackPosition: SnackPosition.BOTTOM);
+        return false;
+      }
+    }
+
+    final effectiveCountryCode = trimmedPhone.isNotEmpty
+        ? Formatters.inferCountryCode(trimmedPhone, fallback: selectedCode)
+        : selectedCode;
+    final cleanPhone = trimmedPhone.isNotEmpty
+        ? Formatters.sanitizePhoneNumber(trimmedPhone)
+        : '';
+
+    isLoading.value = true;
+    final result = await updateSettingsUseCase(
+      phone: cleanPhone,
+      phoneCountryCode: effectiveCountryCode,
+    );
+    isLoading.value = false;
+
+    return result.fold(
+      (failure) {
+        _handleProfileFailure(failure, title: 'Update Failed');
+        return false;
+      },
+      (updated) {
+        final updatedPhone = (updated.rider?.phone.isNotEmpty == true)
+            ? updated.rider!.phone
+            : cleanPhone;
+        if (riderProfile.value != null) {
+          riderProfile.value = riderProfile.value!.copyWith(
+            phone: updatedPhone,
+            phoneCountryCode: effectiveCountryCode,
+          );
+        }
+        final settings = riderSettings.value;
+        riderSettings.value = settings.copyWith(
+          rider: updated.rider ?? riderProfile.value,
+          user: settings.user?.copyWith(
+            phone: updatedPhone,
+            phoneCountryCode: effectiveCountryCode,
+          ),
+        );
+
+        try {
+          if (riderProfile.value != null) {
+            final storage = GetStorage();
+            storage.write(
+              AppConstants.riderProfileKey,
+              jsonEncode(RiderModel.fromEntity(riderProfile.value!).toJson()),
+            );
+          }
+        } catch (_) {}
+
+        Get.snackbar(
+          'Phone Updated',
+          'Your phone number has been updated successfully.',
           snackPosition: SnackPosition.TOP,
           backgroundColor: const Color(0xFFE8F8EE),
         );
@@ -922,7 +1090,7 @@ class ProfileController extends GetxController {
     isLoading.value = false;
 
     result.fold(
-      (failure) => Get.snackbar('Password Update Failed', failure.message, snackPosition: SnackPosition.BOTTOM),
+      (failure) => _handleProfileFailure(failure, title: 'Password Update Failed'),
       (updated) {
         Get.back();
         Get.snackbar(

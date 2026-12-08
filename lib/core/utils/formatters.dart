@@ -75,7 +75,7 @@ class Formatters {
   }
 
   /// Strips alphabetic characters and symbols from a local phone number, keeping digits only.
-  /// Conforms to MOBILE_APP_SECURITY_INTEGRATION_GUIDE Section 4.
+  /// Conforms to MEEEM Mobile API Security Guide Section A.2.
   static String sanitizeLocalPhone(String input) {
     return input.replaceAll(RegExp(r'\D'), '');
   }
@@ -91,19 +91,111 @@ class Formatters {
     return hasLeadingPlus ? '+$digits' : digits;
   }
 
-  /// Formats a phone number into clean E.164 format (e.g. "+23279494127").
-  /// Preserves existing E.164 prefix if already present; otherwise strips leading
-  /// trunk zeros (e.g. "079494127" -> "79494127") and prepends sanitized [countryCode].
+  /// Normalizes a country code strictly to supported countries (`+232` or `+91`).
+  static String normalizeSupportedCountryCode(String? code) {
+    final cleaned = code?.replaceAll(RegExp(r'\D'), '') ?? '';
+    if (cleaned == '91') return '+91';
+    return '+232';
+  }
+
+  /// Returns an explicit unsupported international prefix (e.g. `+1`, `+44`) if the
+  /// user typed one, or `null` if the number uses `+232`, `+91`, or has no foreign prefix.
+  static String? extractExplicitUnsupportedCountryCode(String input) {
+    final trimmed = input.trim();
+    if (trimmed.isEmpty) return null;
+    if (trimmed.startsWith('+')) {
+      final sanitized = sanitizePhoneNumber(trimmed);
+      if (sanitized.startsWith('+232') || sanitized.startsWith('+91')) {
+        return null;
+      }
+      final match = RegExp(r'^(\+\d{1,4})').firstMatch(sanitized);
+      return match?.group(1) ?? '+';
+    }
+    final digits = sanitizeLocalPhone(trimmed);
+    if (digits.startsWith('00')) {
+      if (digits.startsWith('00232') || digits.startsWith('0091')) {
+        return null;
+      }
+      final match = RegExp(r'^00(\d{1,4})').firstMatch(digits);
+      return match != null ? '+${match.group(1)}' : '+';
+    }
+    return null;
+  }
+
+  /// Smartly infers `+232` or `+91` from a phone input, falling back to [fallback].
+  /// Matches backend rules:
+  /// - `+91` / `0091` / 12-digit `91xxxxxxxxxx` -> `+91`
+  /// - `+232` / `00232` / 10-12 digit `232...` -> `+232`
+  /// - 10-digit India `[6-9]xxxxxxxxx` (even with leading `0`) -> `+91`
+  /// - 10-digit India starting with `91` (e.g. `9163123456`) is NOT stripped as `+91`.
+  static String inferCountryCode(String phone, {String fallback = '+232'}) {
+    final normalizedFallback = normalizeSupportedCountryCode(fallback);
+    final trimmed = phone.trim();
+    if (trimmed.isEmpty) return normalizedFallback;
+
+    final sanitized = sanitizePhoneNumber(trimmed);
+    if (sanitized.startsWith('+91')) return '+91';
+    if (sanitized.startsWith('+232')) return '+232';
+
+    final digits = sanitizeLocalPhone(trimmed);
+    if (digits.startsWith('0091') && digits.length >= 14) return '+91';
+    if (digits.startsWith('00232') && digits.length >= 12) return '+232';
+    if (digits.startsWith('91') && digits.length == 12) return '+91';
+    if (digits.startsWith('232') && digits.length >= 10 && digits.length <= 12) {
+      return '+232';
+    }
+
+    final noLeadingZero = digits.replaceFirst(RegExp(r'^0+'), '');
+    if (noLeadingZero.length == 10 && RegExp(r'^[6-9]\d{9}$').hasMatch(noLeadingZero)) {
+      return '+91';
+    }
+
+    return normalizedFallback;
+  }
+
+  /// Extracts national digits (without country code or leading trunk `0`) when possible.
+  static String extractNationalDigits(String phone, {String countryCode = '+232'}) {
+    final trimmed = phone.trim();
+    if (trimmed.isEmpty) return '';
+
+    var digits = sanitizeLocalPhone(trimmed);
+    if (trimmed.startsWith('+')) {
+      final sanitized = sanitizePhoneNumber(trimmed);
+      if (sanitized.startsWith('+232')) {
+        digits = digits.substring(3);
+      } else if (sanitized.startsWith('+91')) {
+        digits = digits.substring(2);
+      }
+    } else {
+      if (digits.startsWith('00232') && digits.length >= 12) {
+        digits = digits.substring(5);
+      } else if (digits.startsWith('0091') && digits.length >= 14) {
+        digits = digits.substring(4);
+      } else if (digits.startsWith('232') && digits.length >= 10 && digits.length <= 12) {
+        digits = digits.substring(3);
+      } else if (digits.startsWith('91') && digits.length == 12) {
+        digits = digits.substring(2);
+      }
+    }
+
+    return digits.replaceFirst(RegExp(r'^0+'), '');
+  }
+
+  /// Formats a phone number into clean E.164 format (e.g. "+23279494127" or "+918420863609").
+  /// Handles leading trunk zeros (`076886661`), `00`-prefixed international numbers
+  /// (`00232...`, `0091...`), embedded country codes (`+232076886661`), and 10-digit
+  /// India numbers starting with `[6-9]` (including `91xxxxxxxx` without stripping `91`).
   static String toE164Phone(String phone, {String countryCode = '+232'}) {
     final trimmed = phone.trim();
     if (trimmed.isEmpty) return '';
-    if (trimmed.startsWith('+')) {
+
+    if (extractExplicitUnsupportedCountryCode(trimmed) != null) {
       return sanitizePhoneNumber(trimmed);
     }
-    final localDigits = sanitizeLocalPhone(trimmed).replaceFirst(RegExp(r'^0+'), '');
-    if (localDigits.isEmpty) return '';
-    final ccDigits = sanitizeLocalPhone(countryCode);
-    if (ccDigits.isEmpty) return localDigits;
-    return '+$ccDigits$localDigits';
+
+    final effectiveCc = inferCountryCode(trimmed, fallback: countryCode);
+    final nationalDigits = extractNationalDigits(trimmed, countryCode: effectiveCc);
+    if (nationalDigits.isEmpty) return '';
+    return '$effectiveCc$nationalDigits';
   }
 }

@@ -1,15 +1,49 @@
+import '../constants/app_constants.dart';
+import 'formatters.dart';
+
 class Validators {
   Validators._();
 
-  static String? validatePhone(String? value) {
+  static const String unsupportedCountryError =
+      'Only Sierra Leone (+232) and India (+91) phone numbers are supported.';
+
+  static String? validatePhone(String? value, {String? countryCode}) {
     if (value == null || value.trim().isEmpty) {
       return 'Please enter your phone number';
     }
-    final clean = value.replaceAll(RegExp(r'[^0-9]'), '');
-    if (clean.length < 8 || clean.length > 15) {
-      return 'Please enter a valid phone number';
+    if (Formatters.extractExplicitUnsupportedCountryCode(value) != null) {
+      return unsupportedCountryError;
     }
-    return null;
+    if (countryCode != null &&
+        countryCode.isNotEmpty &&
+        !AppConstants.supportedCountryCodes.contains(countryCode)) {
+      return unsupportedCountryError;
+    }
+
+    final effectiveCc = Formatters.inferCountryCode(
+      value,
+      fallback: countryCode ?? AppConstants.defaultCountryCode,
+    );
+    final nationalDigits = Formatters.extractNationalDigits(
+      value,
+      countryCode: effectiveCc,
+    );
+
+    if (effectiveCc == '+232') {
+      if (nationalDigits.length < 7 || nationalDigits.length > 9) {
+        return 'Please enter a valid Sierra Leone phone number (7–9 digits)';
+      }
+      return null;
+    }
+
+    if (effectiveCc == '+91') {
+      if (nationalDigits.length != 10) {
+        return 'Please enter a valid India phone number (10 digits)';
+      }
+      return null;
+    }
+
+    return unsupportedCountryError;
   }
 
   static String? validateOtp(String? value) {

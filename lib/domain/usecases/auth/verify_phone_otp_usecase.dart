@@ -10,6 +10,7 @@ class VerifyPhoneOtpUseCase {
 
   Future<Either<Failure, LoginResponseEntity>> call({
     required String phone,
+    String? phoneCountryCode,
     required String otp,
     required String deviceId,
     required String platform,
@@ -18,6 +19,7 @@ class VerifyPhoneOtpUseCase {
   }) {
     return repository.verifyPhoneOtp(
       phone: phone,
+      phoneCountryCode: phoneCountryCode,
       otp: otp,
       deviceId: deviceId,
       platform: platform,

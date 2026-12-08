@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/text_styles.dart';
+import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/custom_button.dart';
 import '../../../../core/widgets/custom_card.dart';
 import '../../../../core/widgets/custom_text_field.dart';
@@ -325,6 +326,121 @@ class RiderSettingsView extends GetView<ProfileController> {
     );
   }
 
+  void _showEditPhoneDialog(
+    BuildContext context,
+    String currentPhone,
+    String currentCountryCode,
+  ) {
+    String selectedCode = Formatters.inferCountryCode(
+      currentPhone,
+      fallback: currentCountryCode,
+    );
+    final national = currentPhone.trim().isNotEmpty
+        ? Formatters.extractNationalDigits(currentPhone, countryCode: selectedCode)
+        : '';
+    final phoneController = TextEditingController(
+      text: national.isNotEmpty ? national : currentPhone,
+    );
+
+    Get.dialog(
+      StatefulBuilder(
+        builder: (context, setDialogState) {
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: const Text('Update Phone Number', style: TextStyle(fontWeight: FontWeight.w700)),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      height: 56,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).inputDecorationTheme.fillColor,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: AppColors.lightCardBorder,
+                          width: 1,
+                        ),
+                      ),
+                      child: Center(
+                        child: DropdownButton<String>(
+                          value: selectedCode,
+                          underline: const SizedBox(),
+                          icon: const Icon(Icons.arrow_drop_down, size: 18),
+                          items: const [
+                            DropdownMenuItem(value: '+232', child: Text('🇸🇱 +232')),
+                            DropdownMenuItem(value: '+91', child: Text('🇮🇳 +91')),
+                          ],
+                          onChanged: (val) {
+                            if (val != null) {
+                              setDialogState(() => selectedCode = val);
+                            }
+                          },
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: CustomTextField(
+                        controller: phoneController,
+                        hintText: '076886661 or 8420863609',
+                        keyboardType: TextInputType.phone,
+                        prefixIcon: Icons.phone_outlined,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.allow(RegExp(r'[0-9+\-\s()]')),
+                          LengthLimitingTextInputFormatter(16),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Only Sierra Leone (+232) and India (+91) numbers are supported.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondaryLight,
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Get.back(),
+                child: const Text('Cancel'),
+              ),
+              Obx(() => ElevatedButton(
+                    onPressed: controller.isLoading.value
+                        ? null
+                        : () async {
+                            final success = await controller.updateRiderPhone(
+                              phone: phoneController.text,
+                              phoneCountryCode: selectedCode,
+                            );
+                            if (success) {
+                              Get.back();
+                            }
+                          },
+                    child: controller.isLoading.value
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text('Save'),
+                  )),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Widget _buildAccountOverviewCard(BuildContext context, dynamic user, dynamic rider) {
     final riderId = rider?.id ?? user?.id ?? 'cm7rider0001';
     final riderName = user?.name ?? rider?.name ?? 'Alex Rider';
@@ -408,20 +524,32 @@ class RiderSettingsView extends GetView<ProfileController> {
             children: [
               ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.45),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.phone_outlined, size: 16, color: AppColors.textSecondaryLight),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        phone,
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
+                child: InkWell(
+                  onTap: () => _showEditPhoneDialog(
+                    context,
+                    rawPhone,
+                    (user is UserEntity && user.phoneCountryCode.isNotEmpty)
+                        ? user.phoneCountryCode
+                        : (rider?.phoneCountryCode?.toString() ?? '+232'),
+                  ),
+                  borderRadius: BorderRadius.circular(6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.phone_outlined, size: 16, color: AppColors.textSecondaryLight),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          phone,
+                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                        ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 4),
+                      const Icon(Icons.edit_outlined, size: 12, color: AppColors.primary),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(width: 8),

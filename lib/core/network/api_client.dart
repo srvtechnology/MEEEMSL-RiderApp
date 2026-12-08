@@ -161,7 +161,8 @@ class ApiClient extends GetConnect {
           path.contains('/auth/verify-otp') ||
           path.contains('/auth/resend-otp') ||
           path.contains('/auth/forgot-password') ||
-          path.contains('/auth/phone-otp');
+          path.contains('/auth/phone-otp') ||
+          path.contains('/auth/email-otp');
 
       final token = _storage.read<String>(AppConstants.tokenKey);
       if (token != null && token.isNotEmpty && !isAuthEndpoint) {

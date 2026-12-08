@@ -7,6 +7,7 @@ class RiderEntity extends Equatable {
   final String id;
   final String name;
   final String phone;
+  final String? phoneCountryCode;
   final String email;
   final String avatar;
   final double rating;
@@ -44,6 +45,7 @@ class RiderEntity extends Equatable {
     required this.id,
     required this.name,
     required this.phone,
+    this.phoneCountryCode,
     required this.email,
     required this.avatar,
     required this.rating,
@@ -78,6 +80,7 @@ class RiderEntity extends Equatable {
     String? id,
     String? name,
     String? phone,
+    String? phoneCountryCode,
     String? email,
     String? avatar,
     double? rating,
@@ -111,6 +114,7 @@ class RiderEntity extends Equatable {
       id: id ?? this.id,
       name: name ?? this.name,
       phone: phone ?? this.phone,
+      phoneCountryCode: phoneCountryCode ?? this.phoneCountryCode,
       email: email ?? this.email,
       avatar: avatar ?? this.avatar,
       rating: rating ?? this.rating,
@@ -147,6 +151,7 @@ class RiderEntity extends Equatable {
         id,
         name,
         phone,
+        phoneCountryCode,
         email,
         avatar,
         rating,

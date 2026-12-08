@@ -34,7 +34,8 @@ class ApiInterceptor extends Interceptor {
         path.contains('/auth/verify-otp') ||
         path.contains('/auth/resend-otp') ||
         path.contains('/auth/forgot-password') ||
-        path.contains('/auth/phone-otp');
+        path.contains('/auth/phone-otp') ||
+        path.contains('/auth/email-otp');
 
     final token = _storage.read<String>(AppConstants.tokenKey);
     if (token != null && token.isNotEmpty && !isAuthEndpoint) {
@@ -81,7 +82,13 @@ class ApiInterceptor extends Interceptor {
         !err.requestOptions.path.contains(ApiEndpoints.refreshToken) &&
         !err.requestOptions.path.contains(ApiEndpoints.login) &&
         !err.requestOptions.path.contains(ApiEndpoints.verify2fa) &&
-        !err.requestOptions.path.contains(ApiEndpoints.resend2fa)) {
+        !err.requestOptions.path.contains(ApiEndpoints.resend2fa) &&
+        !err.requestOptions.path.contains('/auth/register') &&
+        !err.requestOptions.path.contains('/auth/verify-otp') &&
+        !err.requestOptions.path.contains('/auth/resend-otp') &&
+        !err.requestOptions.path.contains('/auth/forgot-password') &&
+        !err.requestOptions.path.contains('/auth/phone-otp') &&
+        !err.requestOptions.path.contains('/auth/email-otp')) {
       final refreshToken = _storage.read<String>(AppConstants.refreshTokenKey);
       if (refreshToken != null && refreshToken.isNotEmpty) {
         String? newAccessToken;

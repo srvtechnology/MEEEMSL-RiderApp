@@ -66,6 +66,7 @@ class ResetPasswordView extends GetView<AuthController> {
               Obx(() {
                 final email = controller.resetEmail.value;
                 final phone = controller.resetPhone.value;
+                final serverMsg = controller.resetMessage.value;
                 final destination =
                     controller.resetMaskedDestination.value.isNotEmpty
                         ? controller.resetMaskedDestination.value
@@ -75,7 +76,9 @@ class ResetPasswordView extends GetView<AuthController> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Enter the 6-digit reset code sent to your registered credentials.',
+                      serverMsg.isNotEmpty
+                          ? serverMsg
+                          : 'Enter the 6-digit reset code sent to your registered credentials.',
                       style: AppTextStyles.bodyMedium(
                         color: isDark
                             ? AppColors.textSecondaryDark

@@ -67,7 +67,7 @@ class ForgotPasswordView extends GetView<AuthController> {
               CustomTextField(
                 controller: controller.resetIdentityController,
                 label: 'Email or Mobile Number',
-                hintText: 'e.g. rider@example.com or +23276123456',
+                hintText: 'e.g. rider@example.com or 076886661',
                 prefixIcon: Icons.account_circle_outlined,
                 keyboardType: TextInputType.emailAddress,
                 autofocus: true,
@@ -76,7 +76,54 @@ class ForgotPasswordView extends GetView<AuthController> {
                   AutofillHints.telephoneNumber,
                 ],
               ),
-              const SizedBox(height: 28),
+              const SizedBox(height: 12),
+
+              // Country code selector for phone reset (+232 / +91 only)
+              Row(
+                children: [
+                  Text(
+                    'Phone Country:',
+                    style: AppTextStyles.bodySmall(
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? AppColors.textSecondaryDark
+                          : AppColors.textSecondaryLight,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Container(
+                    height: 40,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).inputDecorationTheme.fillColor,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: AppColors.lightCardBorder,
+                        width: 1,
+                      ),
+                    ),
+                    child: Obx(() {
+                      final currentCode =
+                          ['+232', '+91'].contains(controller.resetCountryCode.value)
+                              ? controller.resetCountryCode.value
+                              : '+232';
+                      return DropdownButton<String>(
+                        value: currentCode,
+                        underline: const SizedBox(),
+                        isDense: true,
+                        icon: const Icon(Icons.arrow_drop_down, size: 18),
+                        items: const [
+                          DropdownMenuItem(value: '+232', child: Text('🇸🇱 Sierra Leone (+232)', style: TextStyle(fontSize: 13))),
+                          DropdownMenuItem(value: '+91', child: Text('🇮🇳 India (+91)', style: TextStyle(fontSize: 13))),
+                        ],
+                        onChanged: (val) {
+                          if (val != null) controller.resetCountryCode.value = val;
+                        },
+                      );
+                    }),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
 
               // Submit Action Button: "Send 6-Digit OTP"
               Obx(() {

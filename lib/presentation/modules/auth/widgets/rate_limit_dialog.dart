@@ -63,6 +63,23 @@ class RateLimitDialog extends StatelessWidget {
     );
   }
 
+  static void showAppUpdateRequired({String? message}) {
+    if (Get.testMode && Get.overlayContext == null) return;
+    final trimmed = message?.trim() ?? '';
+    Get.dialog(
+      RateLimitDialog(
+        title: 'App Update Required',
+        message: trimmed.isNotEmpty
+            ? trimmed
+            : 'Missing mobile client authentication token. Please update your Meeem app.',
+        icon: Icons.system_update_outlined,
+        accentColor: AppColors.error,
+        showSupportAction: false,
+      ),
+      barrierDismissible: true,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Dialog(

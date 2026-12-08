@@ -16,6 +16,14 @@ class ServerFailure extends Failure {
   const ServerFailure({required super.message, super.statusCode});
 }
 
+class MobileClientAuthFailure extends ServerFailure {
+  const MobileClientAuthFailure({
+    super.message =
+        'Missing mobile client authentication token. Please update your Meeem app.',
+    super.statusCode = 401,
+  });
+}
+
 class CacheFailure extends Failure {
   const CacheFailure({required super.message});
 }

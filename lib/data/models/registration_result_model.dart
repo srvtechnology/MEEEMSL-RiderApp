@@ -58,14 +58,23 @@ class ResendOtpResultModel extends ResendOtpResultEntity {
   const ResendOtpResultModel({
     super.email = '',
     super.phone = '',
+    super.message = '',
     super.expiresIn = 600,
     super.resendCooldown = 60,
   });
 
-  factory ResendOtpResultModel.fromJson(Map<String, dynamic> json) {
+  factory ResendOtpResultModel.fromJson(
+    Map<String, dynamic> json, {
+    String? topLevelMessage,
+  }) {
+    final msg = (json['message'] as String?)?.trim();
+    final effectiveMsg = (msg != null && msg.isNotEmpty)
+        ? msg
+        : (topLevelMessage?.trim() ?? '');
     return ResendOtpResultModel(
       email: json['email'] as String? ?? '',
       phone: json['phone'] as String? ?? '',
+      message: effectiveMsg,
       expiresIn: json['expiresIn'] as int? ?? 600,
       resendCooldown: json['resendCooldown'] as int? ?? 60,
     );

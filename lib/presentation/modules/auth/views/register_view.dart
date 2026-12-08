@@ -65,33 +65,36 @@ class RegisterView extends GetView<AuthController> {
                       ),
                     ),
                     child: Center(
-                      child: Obx(() => DropdownButton<String>(
-                            value: controller.registerCountryCode.value,
-                            underline: const SizedBox(),
-                            icon: const Icon(Icons.arrow_drop_down, size: 20),
-                            items: const [
-                              DropdownMenuItem(value: '+232', child: Text('🇸🇱 +232')),
-                              DropdownMenuItem(value: '+91', child: Text('🇮🇳 +91')),
-                              DropdownMenuItem(value: '+1', child: Text('🇺🇸 +1')),
-                              DropdownMenuItem(value: '+44', child: Text('🇬🇧 +44')),
-                              DropdownMenuItem(value: '+971', child: Text('🇦🇪 +971')),
-                            ],
-                            onChanged: (val) {
-                              if (val != null) controller.registerCountryCode.value = val;
-                            },
-                          )),
+                      child: Obx(() {
+                        final currentCode =
+                            ['+232', '+91'].contains(controller.registerCountryCode.value)
+                                ? controller.registerCountryCode.value
+                                : '+232';
+                        return DropdownButton<String>(
+                          value: currentCode,
+                          underline: const SizedBox(),
+                          icon: const Icon(Icons.arrow_drop_down, size: 20),
+                          items: const [
+                            DropdownMenuItem(value: '+232', child: Text('🇸🇱 +232')),
+                            DropdownMenuItem(value: '+91', child: Text('🇮🇳 +91')),
+                          ],
+                          onChanged: (val) {
+                            if (val != null) controller.registerCountryCode.value = val;
+                          },
+                        );
+                      }),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: CustomTextField(
                       controller: controller.registerPhoneController,
-                      hintText: '9876543210',
+                      hintText: '076886661 or 8420863609',
                       keyboardType: TextInputType.phone,
                       prefixIcon: Icons.phone_outlined,
                       inputFormatters: [
-                        FilteringTextInputFormatter.digitsOnly,
-                        LengthLimitingTextInputFormatter(12),
+                        FilteringTextInputFormatter.allow(RegExp(r'[0-9+\-\s()]')),
+                        LengthLimitingTextInputFormatter(16),
                       ],
                     ),
                   ),

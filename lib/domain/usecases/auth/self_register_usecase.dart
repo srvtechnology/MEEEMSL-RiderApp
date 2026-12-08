@@ -19,6 +19,7 @@ class SelfRegisterUseCase {
     String? drivingLicense,
     String? deviceId,
     String? platform,
+    String? appVersion,
   }) {
     return repository.selfRegister(
       name: name,
@@ -31,6 +32,7 @@ class SelfRegisterUseCase {
       drivingLicense: drivingLicense,
       deviceId: deviceId,
       platform: platform,
+      appVersion: appVersion,
     );
   }
 }

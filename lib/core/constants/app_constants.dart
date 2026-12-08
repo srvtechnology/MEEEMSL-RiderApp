@@ -29,8 +29,14 @@ class AppConstants {
     defaultValue: 'meeem_mobile_token_9e7a4b2c1d8f3056',
   );
 
-  // Default Localization
+  // Default Localization & Supported Country Codes (+232 Sierra Leone, +91 India ONLY)
   static const String defaultCountryCode = '+232';
+  static const List<String> supportedCountryCodes = ['+232', '+91'];
+
+  // Optional Device Telemetry Headers (Registration / Auth Audit)
+  static const String platformHeader = 'x-platform';
+  static const String appVersionHeader = 'x-app-version';
+  static const String deviceIdHeader = 'x-device-id';
 
   // Timers & Timeouts
   static const int incomingOrderTimeoutSeconds = 60;

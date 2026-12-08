@@ -7,11 +7,15 @@ class SendResetOtpResultModel extends SendResetOtpResultEntity {
     required super.maskedDestination,
     super.email,
     super.phone,
+    super.message = '',
     super.expiresIn,
     super.resendCooldown,
   });
 
-  factory SendResetOtpResultModel.fromJson(Map<String, dynamic> json) {
+  factory SendResetOtpResultModel.fromJson(
+    Map<String, dynamic> json, {
+    String? topLevelMessage,
+  }) {
     final email = json['email'] as String?;
     final phone = json['phone'] as String?;
     final rawIdentity = json['identity'] as String? ?? json['identifier'] as String? ?? email ?? phone ?? '';
@@ -27,12 +31,18 @@ class SendResetOtpResultModel extends SendResetOtpResultEntity {
       }
     }
 
+    final rawMsg = (json['message'] as String?)?.trim();
+    final effectiveMsg = (rawMsg != null && rawMsg.isNotEmpty)
+        ? rawMsg
+        : (topLevelMessage?.trim() ?? '');
+
     return SendResetOtpResultModel(
       identity: rawIdentity,
       identityType: identityType,
       maskedDestination: destination,
       email: email,
       phone: phone,
+      message: effectiveMsg,
       expiresIn: (json['expiresIn'] as num?)?.toInt() ?? 600,
       resendCooldown: (json['resendCooldown'] as num?)?.toInt() ?? 60,
     );

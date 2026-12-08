@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/text_styles.dart';
+import '../../../../core/utils/formatters.dart';
+import '../../../../core/utils/validators.dart';
 import '../../../../core/widgets/custom_card.dart';
 import '../../../../core/widgets/custom_button.dart';
 import '../../../../core/widgets/custom_text_field.dart';
@@ -372,8 +375,18 @@ class ProfileView extends GetView<ProfileController> {
     String initialPhone, [
     String initialEmail = '',
   ]) {
+    String selectedCountryCode = Formatters.inferCountryCode(
+      initialPhone,
+      fallback: rider?.phoneCountryCode?.toString() ?? '+232',
+    );
+    final initialNationalPhone = initialPhone.trim().isNotEmpty
+        ? Formatters.extractNationalDigits(initialPhone, countryCode: selectedCountryCode)
+        : '';
+
     final nameController = TextEditingController(text: initialName);
-    final phoneController = TextEditingController(text: initialPhone);
+    final phoneController = TextEditingController(
+      text: initialNationalPhone.isNotEmpty ? initialNationalPhone : initialPhone,
+    );
     final emailController = TextEditingController(text: initialEmail);
     final vehicleNameController = TextEditingController(
         text: rider?.vehicleName ?? rider?.vehicle?.model ?? '');
@@ -416,10 +429,56 @@ class ProfileView extends GetView<ProfileController> {
                     prefixIcon: Icons.person_outline,
                   ),
                   const SizedBox(height: 12),
-                  CustomTextField(
-                    controller: phoneController,
-                    label: 'Phone Number',
-                    prefixIcon: Icons.phone_outlined,
+                  const Text(
+                    'Phone Number',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        height: 56,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).inputDecorationTheme.fillColor,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: AppColors.lightCardBorder,
+                            width: 1,
+                          ),
+                        ),
+                        child: Center(
+                          child: DropdownButton<String>(
+                            value: selectedCountryCode,
+                            underline: const SizedBox(),
+                            icon: const Icon(Icons.arrow_drop_down, size: 20),
+                            items: const [
+                              DropdownMenuItem(value: '+232', child: Text('🇸🇱 +232')),
+                              DropdownMenuItem(value: '+91', child: Text('🇮🇳 +91')),
+                            ],
+                            onChanged: (val) {
+                              if (val != null) {
+                                setSheetState(() => selectedCountryCode = val);
+                              }
+                            },
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: CustomTextField(
+                          controller: phoneController,
+                          hintText: '076886661 or 8420863609',
+                          keyboardType: TextInputType.phone,
+                          prefixIcon: Icons.phone_outlined,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(RegExp(r'[0-9+\-\s()]')),
+                            LengthLimitingTextInputFormatter(16),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 12),
                   CustomTextField(
@@ -483,16 +542,43 @@ class ProfileView extends GetView<ProfileController> {
                   Obx(() => CustomButton(
                         text: 'Save Changes',
                         isLoading: controller.isLoading.value,
-                        onPressed: () {
-                          Get.back();
-                          controller.updateRiderProfile(
+                        onPressed: () async {
+                          final trimmedPhone = phoneController.text.trim();
+                          final trimmedEmail = emailController.text.trim();
+                          if (trimmedPhone.isEmpty && trimmedEmail.isEmpty) {
+                            Get.snackbar(
+                              'Validation',
+                              'You must keep either an email address or a phone number on your account.',
+                              snackPosition: SnackPosition.BOTTOM,
+                            );
+                            return;
+                          }
+                          if (trimmedPhone.isNotEmpty) {
+                            final phoneErr = Validators.validatePhone(
+                              trimmedPhone,
+                              countryCode: selectedCountryCode,
+                            );
+                            if (phoneErr != null) {
+                              Get.snackbar(
+                                'Validation',
+                                phoneErr,
+                                snackPosition: SnackPosition.BOTTOM,
+                              );
+                              return;
+                            }
+                          }
+                          final success = await controller.updateRiderProfile(
                             name: nameController.text.trim(),
-                            phone: phoneController.text.trim(),
-                            email: emailController.text.trim(),
+                            phone: trimmedPhone,
+                            phoneCountryCode: selectedCountryCode,
+                            email: trimmedEmail,
                             vehicleType: selectedVehicleType,
                             vehicleName: vehicleNameController.text.trim(),
                             vehicleNumber: vehicleNumberController.text.trim(),
                           );
+                          if (success && (Get.isBottomSheetOpen ?? false)) {
+                            Get.back();
+                          }
                         },
                       )),
                 ],

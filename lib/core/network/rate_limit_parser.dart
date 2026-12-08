@@ -20,6 +20,17 @@ class RateLimitParser {
     return null;
   }
 
+  /// Returns true when [message] indicates a missing or invalid
+  /// `x-meeem-app-token` client authentication token (HTTP 401).
+  static bool isMobileClientTokenMessage(String? message) {
+    if (message == null || message.trim().isEmpty) return false;
+    final errorMsg = message.toLowerCase();
+    return errorMsg.contains('mobile client authentication token') ||
+        errorMsg.contains('please update your meeem app') ||
+        errorMsg.contains('please update your app') ||
+        errorMsg.contains(AppConstants.mobileAppTokenHeader);
+  }
+
   /// Returns true when the server rejected the request due to a missing or
   /// invalid `x-meeem-app-token` header (HTTP 401).
   static bool isMobileClientTokenError(DioException err) {
@@ -28,9 +39,7 @@ class RateLimitParser {
     final rawMsg = data != null
         ? (data['error'] ?? data['message'] ?? '').toString()
         : (err.response?.data?.toString() ?? '');
-    final errorMsg = rawMsg.toLowerCase();
-    return errorMsg.contains('mobile client authentication token') ||
-        errorMsg.contains(AppConstants.mobileAppTokenHeader);
+    return isMobileClientTokenMessage(rawMsg);
   }
 
   /// Extracts a typed [RateLimitException] from a [DioException] (HTTP 429).
@@ -144,9 +153,11 @@ class RateLimitParser {
       );
     }
 
-    // 5. IP Rate Limiting (Max 3 requests / minute per IP)
+    // 5. IP / Registration Flood / Same-Name Burst Rate Limiting (HTTP 429)
     if (lowerMsg.contains('from your ip') ||
-        lowerMsg.contains('too many requests')) {
+        lowerMsg.contains('too many requests') ||
+        lowerMsg.contains('high registration traffic') ||
+        lowerMsg.contains('too many registration attempts')) {
       final parsedSeconds = explicitRetryAfter ??
           _extractDurationSeconds(lowerMsg) ??
           defaultCooldownSeconds;

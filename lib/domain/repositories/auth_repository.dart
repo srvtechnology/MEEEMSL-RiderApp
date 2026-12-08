@@ -37,9 +37,13 @@ abstract class AuthRepository {
   Future<Either<Failure, TwoFactorResendResultEntity>> resend2faOtp({
     required String preAuthToken,
   });
-  Future<Either<Failure, SendPhoneOtpResultEntity>> sendPhoneOtp(String phone);
+  Future<Either<Failure, SendPhoneOtpResultEntity>> sendPhoneOtp(
+    String phone, {
+    String? phoneCountryCode,
+  });
   Future<Either<Failure, LoginResponseEntity>> verifyPhoneOtp({
     required String phone,
+    String? phoneCountryCode,
     required String otp,
     required String deviceId,
     required String platform,
@@ -92,6 +96,7 @@ abstract class AuthRepository {
     String? drivingLicense,
     String? deviceId,
     String? platform,
+    String? appVersion,
   });
   Future<Either<Failure, VerifyRegistrationResultEntity>> verifyRegistrationOtp({
     String? phone,

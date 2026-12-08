@@ -34,6 +34,7 @@ import '../../../../domain/entities/operating_zone_entity.dart';
 import '../../../../data/datasources/auth_local_datasource.dart';
 import '../../../../core/services/device_info_service.dart';
 import '../../../../core/error/failures.dart';
+import '../../../../core/network/rate_limit_parser.dart';
 import '../widgets/rate_limit_dialog.dart';
 import '../widgets/suspended_account_dialog.dart';
 import '../../../routes/app_routes.dart';
@@ -163,6 +164,9 @@ class AuthController extends GetxController {
   final resetMaskedDestination = ''.obs;
   final resetEmail = ''.obs;
   final resetPhone = ''.obs;
+  final resetMessage = ''.obs;
+  final resetCountryCode = AppConstants.defaultCountryCode.obs;
+  final onboardingCountryCode = AppConstants.defaultCountryCode.obs;
   final isNewPasswordVisible = false.obs;
   final isConfirmPasswordVisible = false.obs;
 
@@ -405,6 +409,22 @@ class AuthController extends GetxController {
     otpLockoutMessage.value = '';
   }
 
+  bool _handleMobileClientAuthFailure(Failure failure) {
+    if (failure is MobileClientAuthFailure ||
+        (failure.statusCode == 401 &&
+            RateLimitParser.isMobileClientTokenMessage(failure.message))) {
+      RateLimitDialog.showAppUpdateRequired(message: failure.message);
+      _showSnackbar(
+        'App Update Required',
+        failure.message,
+        snackPosition: SnackPosition.BOTTOM,
+        duration: const Duration(seconds: 4),
+      );
+      return true;
+    }
+    return false;
+  }
+
   /// Centralized handler for HTTP 429 [RateLimitFailure] across all auth flows.
   void _handleRateLimitFailure(
     RateLimitFailure failure, {
@@ -532,7 +552,8 @@ class AuthController extends GetxController {
     final password = registerPasswordController.text.trim();
     final rawPhone = registerPhoneController.text.trim();
     final phone = Formatters.sanitizeLocalPhone(rawPhone);
-    final countryCode = registerCountryCode.value;
+    final selectedCode = Formatters.normalizeSupportedCountryCode(registerCountryCode.value);
+    final countryCode = Formatters.inferCountryCode(rawPhone, fallback: selectedCode);
     final vehicleType = registerVehicleType.value;
     final vehicleNumber = registerVehicleNumberController.text.trim();
     final drivingLicense = registerDrivingLicenseController.text.trim();
@@ -542,11 +563,11 @@ class AuthController extends GetxController {
       Get.snackbar('Validation', nameError, snackPosition: SnackPosition.BOTTOM);
       return;
     }
-    if (phone.isEmpty) {
+    if (rawPhone.isEmpty || phone.isEmpty) {
       Get.snackbar('Validation', AppStrings.phoneNumberRequired, snackPosition: SnackPosition.BOTTOM);
       return;
     }
-    final phoneError = Validators.validatePhone(phone);
+    final phoneError = Validators.validatePhone(rawPhone, countryCode: selectedCode);
     if (phoneError != null) {
       Get.snackbar('Validation', phoneError, snackPosition: SnackPosition.BOTTOM);
       return;
@@ -571,23 +592,45 @@ class AuthController extends GetxController {
     isLoading.value = true;
     final deviceId = await deviceInfoService.getDeviceId();
     final platform = deviceInfoService.getPlatform();
+    String? appVersion;
+    try {
+      final ver = await deviceInfoService.getAppVersion();
+      if (ver.trim().isNotEmpty) appVersion = ver.trim();
+    } catch (_) {}
 
-    final result = await selfRegisterUseCase(
-      name: name,
-      phone: phone,
-      phoneCountryCode: countryCode,
-      email: email.isNotEmpty ? email : null,
-      password: password,
-      vehicleType: vehicleType,
-      vehicleNumber: vehicleNumber,
-      drivingLicense: drivingLicense.isNotEmpty ? drivingLicense : null,
-      deviceId: deviceId,
-      platform: platform,
-    );
+    final result = await (appVersion != null
+        ? selfRegisterUseCase(
+            name: name,
+            phone: phone,
+            phoneCountryCode: countryCode,
+            email: email.isNotEmpty ? email : null,
+            password: password,
+            vehicleType: vehicleType,
+            vehicleNumber: vehicleNumber,
+            drivingLicense: drivingLicense.isNotEmpty ? drivingLicense : null,
+            deviceId: deviceId,
+            platform: platform,
+            appVersion: appVersion,
+          )
+        : selfRegisterUseCase(
+            name: name,
+            phone: phone,
+            phoneCountryCode: countryCode,
+            email: email.isNotEmpty ? email : null,
+            password: password,
+            vehicleType: vehicleType,
+            vehicleNumber: vehicleNumber,
+            drivingLicense: drivingLicense.isNotEmpty ? drivingLicense : null,
+            deviceId: deviceId,
+            platform: platform,
+          ));
     isLoading.value = false;
 
     result.fold(
       (failure) {
+        if (_handleMobileClientAuthFailure(failure)) {
+          return;
+        }
         if (failure is RateLimitFailure) {
           _handleRateLimitFailure(failure, flowContext: 'register');
         } else {
@@ -597,8 +640,10 @@ class AuthController extends GetxController {
       (data) {
         dailyOtpLimitReached.value = false;
         clearOtpLockout();
+        registerCountryCode.value = countryCode;
         registrationEmail.value = email;
-        phoneNumber.value = '$countryCode$phone';
+        final e164 = Formatters.toE164Phone(rawPhone, countryCode: countryCode);
+        phoneNumber.value = e164.isNotEmpty ? e164 : '$countryCode$phone';
         otpFlowType.value = OtpFlowType.registration;
         otpTextController.clear();
         startResendTimer(seconds: data.resendCooldown);
@@ -639,7 +684,9 @@ class AuthController extends GetxController {
 
         result.fold(
           (failure) {
-            if (failure is TwoFactorSessionExpiredFailure) {
+            if (_handleMobileClientAuthFailure(failure)) {
+              return;
+            } else if (failure is TwoFactorSessionExpiredFailure) {
               clearPreAuthToken();
               cancelResendTimer();
               cancelTwoFactorExpiryTimer();
@@ -680,7 +727,10 @@ class AuthController extends GetxController {
           ? registerPhoneController.text.trim()
           : (phoneNumber.value.isNotEmpty ? phoneNumber.value : null);
       final phone = rawPhone != null ? Formatters.sanitizePhoneNumber(rawPhone) : null;
-      final countryCode = registerCountryCode.value.isNotEmpty ? registerCountryCode.value : AppConstants.defaultCountryCode;
+      final selectedCode = Formatters.normalizeSupportedCountryCode(registerCountryCode.value);
+      final countryCode = rawPhone != null && rawPhone.isNotEmpty
+          ? Formatters.inferCountryCode(rawPhone, fallback: selectedCode)
+          : selectedCode;
       final email = registrationEmail.value.isNotEmpty ? registrationEmail.value : null;
 
       final result = await resendRegistrationOtpUseCase(
@@ -692,6 +742,9 @@ class AuthController extends GetxController {
 
       result.fold(
         (failure) {
+          if (_handleMobileClientAuthFailure(failure)) {
+            return;
+          }
           if (failure is RateLimitFailure) {
             _handleRateLimitFailure(failure, flowContext: 'otpResend');
           } else {
@@ -704,9 +757,12 @@ class AuthController extends GetxController {
           final destination = (phone != null && phone.isNotEmpty)
               ? '$countryCode $phone'
               : (email ?? 'your device');
+          final displayMsg = data.message.isNotEmpty
+              ? data.message
+              : 'Verification code resent via SMS to $destination';
           Get.snackbar(
             'New Code Sent',
-            'Verification code resent via SMS to $destination',
+            displayMsg,
             snackPosition: SnackPosition.TOP,
             backgroundColor: const Color(0xFFE8F8EE),
           );
@@ -728,7 +784,9 @@ class AuthController extends GetxController {
 
       result.fold(
         (failure) {
-          if (failure is SuspendedFailure) {
+          if (_handleMobileClientAuthFailure(failure)) {
+            return;
+          } else if (failure is SuspendedFailure) {
             SuspendedAccountDialog.show(message: failure.message);
           } else if (failure is RateLimitFailure) {
             _handleRateLimitFailure(failure, flowContext: 'otpResend');
@@ -749,12 +807,22 @@ class AuthController extends GetxController {
       );
     } else {
       final cleanPhone = Formatters.sanitizePhoneNumber(phoneNumber.value);
-      final result = await sendPhoneOtpUseCase(cleanPhone.isNotEmpty ? cleanPhone : phoneNumber.value);
+      final targetPhone = cleanPhone.isNotEmpty ? cleanPhone : phoneNumber.value;
+      final countryCode = Formatters.inferCountryCode(
+        targetPhone,
+        fallback: selectedCountryCode.value,
+      );
+      final result = await sendPhoneOtpUseCase(
+        targetPhone,
+        phoneCountryCode: countryCode,
+      );
       isLoading.value = false;
 
       result.fold(
         (failure) {
-          if (failure is SuspendedFailure) {
+          if (_handleMobileClientAuthFailure(failure)) {
+            return;
+          } else if (failure is SuspendedFailure) {
             SuspendedAccountDialog.show(message: failure.message);
           } else if (failure is RateLimitFailure) {
             _handleRateLimitFailure(failure, flowContext: 'otpResend');
@@ -880,11 +948,17 @@ class AuthController extends GetxController {
     final storage = GetStorage();
     final deviceToken = storage.read<String>(AppConstants.devicePushTokenKey) ?? 'fcm_mock_device_token';
 
+    final rawDigits = isEmail ? '' : Formatters.sanitizeLocalPhone(rawIdentifier);
+    final effectivePhoneCountryCode = (!isEmail &&
+            (rawIdentifier.startsWith('+') || rawDigits.startsWith('00')))
+        ? Formatters.inferCountryCode(rawIdentifier, fallback: AppConstants.defaultCountryCode)
+        : AppConstants.defaultCountryCode;
+
     final result = await loginWithEmailPasswordUseCase(
       identifier: identifier,
       email: isEmail ? identifier : null,
       phone: !isEmail ? identifier : null,
-      phoneCountryCode: AppConstants.defaultCountryCode,
+      phoneCountryCode: effectivePhoneCountryCode,
       password: password,
       deviceId: deviceId,
       platform: platform,
@@ -895,7 +969,9 @@ class AuthController extends GetxController {
 
     result.fold(
       (failure) {
-        if (failure is SuspendedFailure) {
+        if (_handleMobileClientAuthFailure(failure)) {
+          return;
+        } else if (failure is SuspendedFailure) {
           SuspendedAccountDialog.show(message: failure.message);
         } else if (failure is RateLimitFailure) {
           _handleRateLimitFailure(failure, flowContext: 'login');
@@ -903,8 +979,24 @@ class AuthController extends GetxController {
           otpFlowType.value = OtpFlowType.registration;
           if (isEmail) {
             registrationEmail.value = identifier;
+            if (failure.phone != null && failure.phone!.isNotEmpty) {
+              phoneNumber.value = failure.phone!;
+              registerCountryCode.value = Formatters.inferCountryCode(
+                failure.phone!,
+                fallback: effectivePhoneCountryCode,
+              );
+            }
           } else {
-            phoneNumber.value = identifier;
+            phoneNumber.value = (failure.phone != null && failure.phone!.isNotEmpty)
+                ? failure.phone!
+                : identifier;
+            registerCountryCode.value = Formatters.inferCountryCode(
+              phoneNumber.value,
+              fallback: effectivePhoneCountryCode,
+            );
+            if (failure.email != null && failure.email!.isNotEmpty) {
+              registrationEmail.value = failure.email!;
+            }
           }
           startResendTimer();
           Get.snackbar(
@@ -970,25 +1062,32 @@ class AuthController extends GetxController {
     }
 
     final rawPhone = phoneTextController.text.trim();
-    final phone = Formatters.sanitizeLocalPhone(rawPhone);
-    final error = Validators.validatePhone(phone);
+    final selectedCode = Formatters.normalizeSupportedCountryCode(selectedCountryCode.value);
+    final error = Validators.validatePhone(rawPhone, countryCode: selectedCode);
     if (error != null) {
       Get.snackbar('Invalid Input', error, snackPosition: SnackPosition.BOTTOM);
       return;
     }
 
     isLoading.value = true;
-    final fullPhone = Formatters.toE164Phone(phone, countryCode: selectedCountryCode.value);
+    final effectiveCountryCode = Formatters.inferCountryCode(rawPhone, fallback: selectedCode);
+    selectedCountryCode.value = effectiveCountryCode;
+    final fullPhone = Formatters.toE164Phone(rawPhone, countryCode: effectiveCountryCode);
     phoneNumber.value = fullPhone;
     otpFlowType.value = OtpFlowType.phoneLogin;
     otpTextController.clear();
 
-    final result = await sendPhoneOtpUseCase(fullPhone);
+    final result = await sendPhoneOtpUseCase(
+      fullPhone,
+      phoneCountryCode: effectiveCountryCode,
+    );
     isLoading.value = false;
 
     result.fold(
       (failure) {
-        if (failure is SuspendedFailure) {
+        if (_handleMobileClientAuthFailure(failure)) {
+          return;
+        } else if (failure is SuspendedFailure) {
           SuspendedAccountDialog.show(message: failure.message);
         } else if (failure is RateLimitFailure) {
           _handleRateLimitFailure(failure, flowContext: 'phoneOtp');
@@ -1039,7 +1138,9 @@ class AuthController extends GetxController {
 
     result.fold(
       (failure) {
-        if (failure is SuspendedFailure) {
+        if (_handleMobileClientAuthFailure(failure)) {
+          return;
+        } else if (failure is SuspendedFailure) {
           SuspendedAccountDialog.show(message: failure.message);
         } else if (failure is UnverifiedAccountFailure) {
           otpFlowType.value = OtpFlowType.registration;
@@ -1126,7 +1227,9 @@ class AuthController extends GetxController {
 
         result.fold(
           (failure) {
-            if (failure is TwoFactorSessionExpiredFailure) {
+            if (_handleMobileClientAuthFailure(failure)) {
+              return;
+            } else if (failure is TwoFactorSessionExpiredFailure) {
               clearPreAuthToken();
               cancelResendTimer();
               cancelTwoFactorExpiryTimer();
@@ -1178,7 +1281,10 @@ class AuthController extends GetxController {
           ? registerPhoneController.text.trim()
           : (phoneNumber.value.isNotEmpty ? phoneNumber.value : null);
       final phone = rawPhone != null ? Formatters.sanitizePhoneNumber(rawPhone) : null;
-      final countryCode = registerCountryCode.value.isNotEmpty ? registerCountryCode.value : AppConstants.defaultCountryCode;
+      final selectedCode = Formatters.normalizeSupportedCountryCode(registerCountryCode.value);
+      final countryCode = rawPhone != null && rawPhone.isNotEmpty
+          ? Formatters.inferCountryCode(rawPhone, fallback: selectedCode)
+          : selectedCode;
       final email = registrationEmail.value.isNotEmpty ? registrationEmail.value : null;
 
       final result = await verifyRegistrationOtpUseCase(
@@ -1191,7 +1297,9 @@ class AuthController extends GetxController {
 
       result.fold(
         (failure) {
-          if (failure is RateLimitFailure) {
+          if (_handleMobileClientAuthFailure(failure)) {
+            return;
+          } else if (failure is RateLimitFailure) {
             _handleRateLimitFailure(failure, flowContext: 'otpVerify');
           } else {
             Get.snackbar('Verification Failed', failure.message, snackPosition: SnackPosition.BOTTOM);
@@ -1240,7 +1348,9 @@ class AuthController extends GetxController {
 
       result.fold(
         (failure) {
-          if (failure is SuspendedFailure) {
+          if (_handleMobileClientAuthFailure(failure)) {
+            return;
+          } else if (failure is SuspendedFailure) {
             SuspendedAccountDialog.show(message: failure.message);
           } else if (failure is RateLimitFailure) {
             _handleRateLimitFailure(failure, flowContext: 'otpVerify');
@@ -1260,9 +1370,14 @@ class AuthController extends GetxController {
       final userAgent = await deviceInfoService.getUserAgent();
       final storage = GetStorage();
       final deviceToken = storage.read<String>(AppConstants.devicePushTokenKey) ?? 'fcm_mock_device_token';
+      final effectiveCountryCode = Formatters.inferCountryCode(
+        phoneNumber.value,
+        fallback: selectedCountryCode.value,
+      );
 
       final result = await verifyPhoneOtpUseCase(
         phone: phoneNumber.value,
+        phoneCountryCode: effectiveCountryCode,
         otp: otp,
         deviceId: deviceId,
         platform: platform,
@@ -1273,7 +1388,9 @@ class AuthController extends GetxController {
 
       result.fold(
         (failure) {
-          if (failure is SuspendedFailure) {
+          if (_handleMobileClientAuthFailure(failure)) {
+            return;
+          } else if (failure is SuspendedFailure) {
             SuspendedAccountDialog.show(message: failure.message);
           } else if (failure is RateLimitFailure) {
             _handleRateLimitFailure(failure, flowContext: 'otpVerify');
@@ -1307,17 +1424,33 @@ class AuthController extends GetxController {
       return;
     }
 
-    isLoading.value = true;
     final isEmail = rawIdentity.contains('@');
+    final selectedCode = Formatters.normalizeSupportedCountryCode(resetCountryCode.value);
+    if (!isEmail) {
+      final phoneError = Validators.validatePhone(rawIdentity, countryCode: selectedCode);
+      if (phoneError != null) {
+        Get.snackbar('Invalid Phone', phoneError, snackPosition: SnackPosition.BOTTOM);
+        return;
+      }
+    }
+
+    isLoading.value = true;
     final identity = isEmail ? rawIdentity : Formatters.sanitizePhoneNumber(rawIdentity);
     final dispatchIdentity = identity.isNotEmpty ? identity : rawIdentity;
-    final countryCode = !isEmail ? AppConstants.defaultCountryCode : null;
+    final countryCode = !isEmail
+        ? Formatters.inferCountryCode(rawIdentity, fallback: selectedCode)
+        : null;
+    if (countryCode != null) {
+      resetCountryCode.value = countryCode;
+    }
     final result = await resetPasswordUseCase.sendResetCode(dispatchIdentity, countryCode);
     isLoading.value = false;
 
     result.fold(
       (failure) {
-        if (failure is RateLimitFailure) {
+        if (_handleMobileClientAuthFailure(failure)) {
+          return;
+        } else if (failure is RateLimitFailure) {
           _handleRateLimitFailure(
             failure,
             flowContext: isResend ? 'otpResend' : 'forgotPassword',
@@ -1332,11 +1465,15 @@ class AuthController extends GetxController {
         resetMaskedDestination.value = res.maskedDestination;
         resetEmail.value = res.email ?? (isEmail ? dispatchIdentity : '');
         resetPhone.value = res.phone ?? (!isEmail ? dispatchIdentity : '');
+        resetMessage.value = res.message;
         isResetCodeSent.value = true;
         startResendTimer(seconds: res.resendCooldown);
+        final displayMsg = res.message.isNotEmpty
+            ? res.message
+            : 'Password reset code sent to ${res.maskedDestination.isNotEmpty ? res.maskedDestination : dispatchIdentity}';
         Get.snackbar(
           'Code Sent',
-          'Password reset code sent to ${res.maskedDestination.isNotEmpty ? res.maskedDestination : dispatchIdentity}',
+          displayMsg,
           snackPosition: SnackPosition.TOP,
           backgroundColor: const Color(0xFFE8F8EE),
           duration: const Duration(seconds: 4),
@@ -1391,13 +1528,18 @@ class AuthController extends GetxController {
     final isEmail = rawIdentity.contains('@');
     final identity = isEmail ? rawIdentity : Formatters.sanitizePhoneNumber(rawIdentity);
     final dispatchIdentity = identity.isNotEmpty ? identity : rawIdentity;
-    final countryCode = !isEmail ? AppConstants.defaultCountryCode : null;
+    final selectedCode = Formatters.normalizeSupportedCountryCode(resetCountryCode.value);
+    final countryCode = !isEmail
+        ? Formatters.inferCountryCode(rawIdentity, fallback: selectedCode)
+        : null;
     final result = await resetPasswordUseCase.confirmReset(dispatchIdentity, otp, newPass, countryCode);
     isLoading.value = false;
 
     result.fold(
       (failure) {
-        if (failure is RateLimitFailure) {
+        if (_handleMobileClientAuthFailure(failure)) {
+          return;
+        } else if (failure is RateLimitFailure) {
           _handleRateLimitFailure(failure, flowContext: 'otpVerify');
         } else {
           Get.snackbar('Reset Failed', failure.message, snackPosition: SnackPosition.BOTTOM);
@@ -1406,6 +1548,7 @@ class AuthController extends GetxController {
       (success) {
         clearOtpLockout();
         dailyOtpLimitReached.value = false;
+        resetMessage.value = '';
         Get.snackbar(
           'Password Reset Successful',
           AppStrings.passwordResetSuccess,
@@ -1816,20 +1959,15 @@ class AuthController extends GetxController {
 
     final dlNo = drivingLicenseNoController.text.trim();
 
-    // Extract country code and phone
-    String rawPhone = onboardingPhoneController.text.trim();
-    String phoneCountryCode = '+232';
-    String phoneNumber = rawPhone;
-    if (rawPhone.startsWith('+232')) {
-      phoneCountryCode = '+232';
-      phoneNumber = rawPhone.substring(4);
-    } else if (rawPhone.startsWith('+')) {
-      final match = RegExp(r'^(\+\d{1,4})(.*)$').firstMatch(rawPhone);
-      if (match != null) {
-        phoneCountryCode = match.group(1)!;
-        phoneNumber = match.group(2)!;
-      }
-    }
+    // Extract country code and phone (+232 / +91)
+    final rawPhone = onboardingPhoneController.text.trim();
+    final phoneCountryCode = Formatters.inferCountryCode(
+      rawPhone,
+      fallback: onboardingCountryCode.value,
+    );
+    final phoneNumber = rawPhone.isNotEmpty
+        ? Formatters.extractNationalDigits(rawPhone, countryCode: phoneCountryCode)
+        : '';
 
     final locationsToSubmit = <String>[...selectedLocations];
     if (locationsToSubmit.isEmpty) {
@@ -1946,12 +2084,16 @@ class AuthController extends GetxController {
 
     result.fold(
       (failure) {
-        final lowerMsg = failure.message.toLowerCase();
         final isMobileClientTokenError =
-            lowerMsg.contains('mobile client authentication token') ||
-            lowerMsg.contains(AppConstants.mobileAppTokenHeader);
+            failure is MobileClientAuthFailure ||
+            RateLimitParser.isMobileClientTokenMessage(failure.message);
         final isSessionExpired =
             failure.statusCode == 401 && !isMobileClientTokenError;
+
+        if (isMobileClientTokenError) {
+          RateLimitDialog.showAppUpdateRequired(message: failure.message);
+          return;
+        }
 
         if (isSessionExpired) {
           try {

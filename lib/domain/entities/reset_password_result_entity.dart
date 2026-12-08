@@ -6,6 +6,7 @@ class SendResetOtpResultEntity extends Equatable {
   final String maskedDestination;
   final String? email;
   final String? phone;
+  final String message;
   final int expiresIn;
   final int resendCooldown;
 
@@ -15,6 +16,7 @@ class SendResetOtpResultEntity extends Equatable {
     required this.maskedDestination,
     this.email,
     this.phone,
+    this.message = '',
     this.expiresIn = 600,
     this.resendCooldown = 60,
   });
@@ -26,6 +28,7 @@ class SendResetOtpResultEntity extends Equatable {
         maskedDestination,
         email,
         phone,
+        message,
         expiresIn,
         resendCooldown,
       ];

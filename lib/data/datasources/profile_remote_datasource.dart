@@ -7,6 +7,8 @@ import '../../core/constants/api_endpoints.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/error/exceptions.dart';
 import '../../core/network/dio_client.dart';
+import '../../core/network/rate_limit_parser.dart';
+import '../../core/utils/formatters.dart';
 import '../models/rider_model.dart';
 import '../models/document_model.dart';
 import '../models/operating_zone_model.dart';
@@ -35,6 +37,9 @@ abstract class ProfileRemoteDataSource {
     NotificationsSettingsModel? notifications,
     NavigationSettingsModel? navigation,
     AppPreferencesSettingsModel? appPreferences,
+    String? phone,
+    String? phoneCountryCode,
+    String? email,
     String? currentPassword,
     String? newPassword,
     List<String>? selectedZones,
@@ -81,10 +86,19 @@ class ProfileRemoteDataSourceImpl implements ProfileRemoteDataSource {
   @override
   Future<RiderModel> updateProfile(RiderModel rider) async {
     try {
-      final patchData = {
+      final cleanPhone = Formatters.sanitizePhoneNumber(rider.phone);
+      final effectivePhone = cleanPhone.isNotEmpty ? cleanPhone : rider.phone.trim();
+      final effectiveCountryCode = (rider.phoneCountryCode != null && rider.phoneCountryCode!.isNotEmpty)
+          ? rider.phoneCountryCode!
+          : (effectivePhone.isNotEmpty
+              ? Formatters.inferCountryCode(effectivePhone)
+              : null);
+      final patchData = <String, dynamic>{
         'name': rider.name,
-        'phone': rider.phone,
-        'email': rider.email,
+        'phone': effectivePhone,
+        if (effectivePhone.isNotEmpty && effectiveCountryCode != null)
+          'phoneCountryCode': effectiveCountryCode,
+        'email': rider.email.trim(),
         if (rider.vehicleType != null) 'vehicleType': rider.vehicleType,
         if (rider.vehicleName != null) 'vehicleName': rider.vehicleName,
         if (rider.vehicleNumber != null) 'vehicleNumber': rider.vehicleNumber,
@@ -96,11 +110,13 @@ class ProfileRemoteDataSourceImpl implements ProfileRemoteDataSource {
       if (response.data != null && response.data['data'] != null) {
         final data = response.data['data'] as Map<String, dynamic>;
         final riderData = data['rider'] as Map<String, dynamic>? ?? data;
-        final updatedRider = RiderModel.fromJson(riderData);
+        final userData = data['user'] as Map<String, dynamic>?;
+        final updatedRider = RiderModel.fromJson(riderData, userData);
         return RiderModel(
           id: updatedRider.id.isNotEmpty ? updatedRider.id : rider.id,
           name: updatedRider.name.isNotEmpty ? updatedRider.name : rider.name,
           phone: updatedRider.phone.isNotEmpty ? updatedRider.phone : rider.phone,
+          phoneCountryCode: updatedRider.phoneCountryCode ?? effectiveCountryCode ?? rider.phoneCountryCode,
           email: updatedRider.email.isNotEmpty ? updatedRider.email : rider.email,
           avatar: updatedRider.avatar.isNotEmpty ? updatedRider.avatar : rider.avatar,
           rating: updatedRider.rating,
@@ -131,8 +147,15 @@ class ProfileRemoteDataSourceImpl implements ProfileRemoteDataSource {
       }
       return rider;
     } on DioException catch (e) {
-      final msg = e.response?.data?['error'] ?? e.response?.data?['message'] ?? 'Failed to update profile';
-      throw ServerException(message: msg.toString(), statusCode: e.response?.statusCode);
+      final body = RateLimitParser.decodeBodyMap(e.response?.data);
+      final msg = (body?['error'] ?? body?['message'] ?? 'Failed to update profile').toString();
+      if (e.response?.statusCode == 429) {
+        throw RateLimitParser.fromDioException(e, fallbackMessage: msg);
+      }
+      if (RateLimitParser.isMobileClientTokenError(e)) {
+        throw MobileClientAuthException(message: msg);
+      }
+      throw ServerException(message: msg, statusCode: e.response?.statusCode);
     }
   }
 
@@ -438,6 +461,9 @@ class ProfileRemoteDataSourceImpl implements ProfileRemoteDataSource {
     NotificationsSettingsModel? notifications,
     NavigationSettingsModel? navigation,
     AppPreferencesSettingsModel? appPreferences,
+    String? phone,
+    String? phoneCountryCode,
+    String? email,
     String? currentPassword,
     String? newPassword,
     List<String>? selectedZones,
@@ -456,7 +482,11 @@ class ProfileRemoteDataSourceImpl implements ProfileRemoteDataSource {
       }
 
       // Conforms to MOBILE_RIDER_APP_API_DOC_PART_1.md Section 7.2: POST /mobileapi/rider/settings
+      final cleanPhone = phone != null ? Formatters.sanitizePhoneNumber(phone) : null;
       final postData = <String, dynamic>{
+        if (phone != null) 'phone': (cleanPhone != null && cleanPhone.isNotEmpty) ? cleanPhone : phone.trim(),
+        if (phoneCountryCode != null && phoneCountryCode.isNotEmpty) 'phoneCountryCode': phoneCountryCode,
+        if (email != null) 'email': email.trim(),
         if (currentPassword != null && currentPassword.isNotEmpty) 'currentPassword': currentPassword,
         if (newPassword != null && newPassword.isNotEmpty) 'newPassword': newPassword,
         if (selectedZones != null) 'selectedZones': selectedZones,
@@ -475,13 +505,14 @@ class ProfileRemoteDataSourceImpl implements ProfileRemoteDataSource {
         final resData = response.data['data'] as Map<String, dynamic>;
         // Response contains { rider: { ... } }
         final riderData = resData['rider'] as Map<String, dynamic>? ?? resData;
+        final userData = resData['user'] as Map<String, dynamic>?;
 
         final localNotifs = storage.read<Map<String, dynamic>>('rider_pref_notifications');
         final localNav = storage.read<Map<String, dynamic>>('rider_pref_navigation');
         final localPrefs = storage.read<Map<String, dynamic>>('rider_pref_app_preferences');
 
         return RiderSettingsModel(
-          rider: RiderModel.fromJson(riderData),
+          rider: RiderModel.fromJson(riderData, userData),
           notifications: notifications ??
               (localNotifs != null
                   ? NotificationsSettingsModel.fromJson(localNotifs)
@@ -498,8 +529,15 @@ class ProfileRemoteDataSourceImpl implements ProfileRemoteDataSource {
       }
       return const RiderSettingsModel();
     } on DioException catch (e) {
-      final msg = e.response?.data?['error'] ?? e.response?.data?['message'] ?? 'Failed to update settings';
-      throw ServerException(message: msg.toString(), statusCode: e.response?.statusCode);
+      final body = RateLimitParser.decodeBodyMap(e.response?.data);
+      final msg = (body?['error'] ?? body?['message'] ?? 'Failed to update settings').toString();
+      if (e.response?.statusCode == 429) {
+        throw RateLimitParser.fromDioException(e, fallbackMessage: msg);
+      }
+      if (RateLimitParser.isMobileClientTokenError(e)) {
+        throw MobileClientAuthException(message: msg);
+      }
+      throw ServerException(message: msg, statusCode: e.response?.statusCode);
     }
   }
 }

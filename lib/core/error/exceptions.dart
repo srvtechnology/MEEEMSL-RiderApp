@@ -8,6 +8,17 @@ class ServerException implements Exception {
   String toString() => 'ServerException: $message (code: $statusCode)';
 }
 
+class MobileClientAuthException extends ServerException {
+  const MobileClientAuthException({
+    super.message =
+        'Missing mobile client authentication token. Please update your Meeem app.',
+    super.statusCode = 401,
+  });
+
+  @override
+  String toString() => 'MobileClientAuthException: $message (code: $statusCode)';
+}
+
 class CacheException implements Exception {
   final String message;
   const CacheException({required this.message});

@@ -43,9 +43,11 @@ abstract class AuthRemoteDataSource {
   });
   Future<SendPhoneOtpResultModel> sendPhoneOtp({
     required String phone,
+    String? phoneCountryCode,
   });
   Future<LoginResponseModel> verifyPhoneOtp({
     required String phone,
+    String? phoneCountryCode,
     required String otp,
     required String deviceId,
     required String platform,
@@ -100,6 +102,7 @@ abstract class AuthRemoteDataSource {
     String? drivingLicense,
     String? deviceId,
     String? platform,
+    String? appVersion,
   });
   Future<VerifyRegistrationResultModel> verifyRegistrationOtp({
     String? phone,
@@ -144,6 +147,13 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
       return e.message!.trim();
     }
     return fallback;
+  }
+
+  Never _throwCommonOrServerException(DioException e, String msg) {
+    if (RateLimitParser.isMobileClientTokenError(e)) {
+      throw MobileClientAuthException(message: msg);
+    }
+    throw ServerException(message: msg, statusCode: e.response?.statusCode);
   }
 
   @override
@@ -223,7 +233,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
           );
         }
       }
-      throw ServerException(message: msg.toString(), statusCode: e.response?.statusCode);
+      _throwCommonOrServerException(e, msg.toString());
     }
   }
 
@@ -281,7 +291,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
       if (e.response?.statusCode == 403 || isSuspended) {
         throw SuspendedException(message: msg.toString());
       }
-      throw ServerException(message: msg.toString(), statusCode: e.response?.statusCode);
+      _throwCommonOrServerException(e, msg.toString());
     }
   }
 
@@ -325,17 +335,25 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
           type: RateLimitType.otpCooldown,
         );
       }
-      throw ServerException(message: msg.toString(), statusCode: e.response?.statusCode);
+      _throwCommonOrServerException(e, msg.toString());
     }
   }
 
   @override
-  Future<SendPhoneOtpResultModel> sendPhoneOtp({required String phone}) async {
+  Future<SendPhoneOtpResultModel> sendPhoneOtp({
+    required String phone,
+    String? phoneCountryCode,
+  }) async {
     try {
       final cleanPhone = Formatters.sanitizePhoneNumber(phone);
+      final payload = <String, dynamic>{
+        'phone': cleanPhone.isNotEmpty ? cleanPhone : phone,
+        if (phoneCountryCode != null && phoneCountryCode.isNotEmpty)
+          'phoneCountryCode': phoneCountryCode,
+      };
       final response = await _dioClient.dio.post(
         ApiEndpoints.phoneOtpSend,
-        data: {'phone': cleanPhone.isNotEmpty ? cleanPhone : phone},
+        data: payload,
       );
       if (response.statusCode == 200 && response.data != null) {
         final data = response.data['data'] as Map<String, dynamic>;
@@ -359,13 +377,14 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
           fallbackMessage: msg.toString(),
         );
       }
-      throw ServerException(message: msg.toString(), statusCode: e.response?.statusCode);
+      _throwCommonOrServerException(e, msg.toString());
     }
   }
 
   @override
   Future<LoginResponseModel> verifyPhoneOtp({
     required String phone,
+    String? phoneCountryCode,
     required String otp,
     required String deviceId,
     required String platform,
@@ -378,6 +397,8 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
         ApiEndpoints.phoneOtpVerify,
         data: {
           'phone': cleanPhone.isNotEmpty ? cleanPhone : phone,
+          if (phoneCountryCode != null && phoneCountryCode.isNotEmpty)
+            'phoneCountryCode': phoneCountryCode,
           'otp': otp,
           'deviceId': deviceId,
           'platform': platform,
@@ -400,7 +421,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
           defaultCooldownSeconds: AppConstants.otpLockoutSeconds,
         );
       }
-      throw ServerException(message: msg.toString(), statusCode: e.response?.statusCode);
+      _throwCommonOrServerException(e, msg.toString());
     }
   }
 
@@ -441,7 +462,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
           fallbackMessage: msg.toString(),
         );
       }
-      throw ServerException(message: msg.toString(), statusCode: e.response?.statusCode);
+      _throwCommonOrServerException(e, msg.toString());
     }
   }
 
@@ -481,7 +502,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
           defaultCooldownSeconds: AppConstants.otpLockoutSeconds,
         );
       }
-      throw ServerException(message: msg.toString(), statusCode: e.response?.statusCode);
+      _throwCommonOrServerException(e, msg.toString());
     }
   }
 
@@ -788,13 +809,17 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
     String? drivingLicense,
     String? deviceId,
     String? platform,
+    String? appVersion,
   }) async {
     try {
       final cleanPhone = Formatters.sanitizePhoneNumber(phone);
+      final effectiveCountryCode = (phoneCountryCode != null && phoneCountryCode.isNotEmpty)
+          ? phoneCountryCode
+          : AppConstants.defaultCountryCode;
       final payload = <String, dynamic>{
         'name': name,
         'phone': cleanPhone.isNotEmpty ? cleanPhone : phone,
-        'phoneCountryCode': (phoneCountryCode != null && phoneCountryCode.isNotEmpty) ? phoneCountryCode : '+232',
+        'phoneCountryCode': effectiveCountryCode,
         if (email != null && email.isNotEmpty) 'email': email,
         'password': password,
         'vehicleType': (vehicleType != null && vehicleType.isNotEmpty) ? vehicleType : 'BIKE',
@@ -802,11 +827,19 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
         if (drivingLicense != null && drivingLicense.isNotEmpty) 'drivingLicense': drivingLicense,
         if (deviceId != null && deviceId.isNotEmpty) 'deviceId': deviceId,
         if (platform != null && platform.isNotEmpty) 'platform': platform,
+        if (appVersion != null && appVersion.isNotEmpty) 'appVersion': appVersion,
+      };
+
+      final telemetryHeaders = <String, String>{
+        if (platform != null && platform.isNotEmpty) AppConstants.platformHeader: platform,
+        if (appVersion != null && appVersion.isNotEmpty) AppConstants.appVersionHeader: appVersion,
+        if (deviceId != null && deviceId.isNotEmpty) AppConstants.deviceIdHeader: deviceId,
       };
 
       final response = await _dioClient.dio.post(
         ApiEndpoints.register,
         data: payload,
+        options: telemetryHeaders.isNotEmpty ? Options(headers: telemetryHeaders) : null,
       );
       if (response.statusCode == 201 || response.statusCode == 200) {
         final data = response.data['data'] as Map<String, dynamic>? ?? response.data as Map<String, dynamic>;
@@ -821,7 +854,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
           fallbackMessage: msg,
         );
       }
-      throw ServerException(message: msg, statusCode: e.response?.statusCode);
+      _throwCommonOrServerException(e, msg);
     }
   }
 
@@ -862,7 +895,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
           defaultCooldownSeconds: AppConstants.otpLockoutSeconds,
         );
       }
-      throw ServerException(message: msg, statusCode: e.response?.statusCode);
+      _throwCommonOrServerException(e, msg);
     }
   }
 
@@ -878,9 +911,8 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
         if (cleanPhone != null && cleanPhone.isNotEmpty) ...{
           'phone': cleanPhone,
           if (phoneCountryCode != null && phoneCountryCode.isNotEmpty) 'phoneCountryCode': phoneCountryCode,
-        } else if (email != null && email.isNotEmpty) ...{
-          'email': email,
         },
+        if (email != null && email.isNotEmpty) 'email': email,
       };
 
       final response = await _dioClient.dio.post(
@@ -888,8 +920,12 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
         data: payload,
       );
       if (response.statusCode == 200 && response.data != null) {
-        final data = response.data['data'] as Map<String, dynamic>? ?? response.data as Map<String, dynamic>;
-        return ResendOtpResultModel.fromJson(data);
+        final topMap = response.data is Map ? response.data as Map : null;
+        final topMsg = topMap?['message']?.toString();
+        final data = topMap?['data'] is Map<String, dynamic>
+            ? topMap!['data'] as Map<String, dynamic>
+            : Map<String, dynamic>.from(topMap ?? const {});
+        return ResendOtpResultModel.fromJson(data, topLevelMessage: topMsg);
       }
       throw const ServerException(message: 'Failed to resend verification code');
     } on DioException catch (e) {
@@ -900,7 +936,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
           fallbackMessage: msg,
         );
       }
-      throw ServerException(message: msg, statusCode: e.response?.statusCode);
+      _throwCommonOrServerException(e, msg);
     }
   }
 
@@ -920,8 +956,12 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
         },
       );
       if (response.statusCode == 200 && response.data != null) {
-        final data = response.data['data'] as Map<String, dynamic>? ?? response.data as Map<String, dynamic>;
-        return SendResetOtpResultModel.fromJson(data);
+        final topMap = response.data is Map ? response.data as Map : null;
+        final topMsg = topMap?['message']?.toString();
+        final data = topMap?['data'] is Map<String, dynamic>
+            ? topMap!['data'] as Map<String, dynamic>
+            : Map<String, dynamic>.from(topMap ?? const {});
+        return SendResetOtpResultModel.fromJson(data, topLevelMessage: topMsg);
       }
       throw const ServerException(message: 'Failed to send reset code');
     } on DioException catch (e) {
@@ -932,7 +972,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
           fallbackMessage: msg,
         );
       }
-      throw ServerException(message: msg, statusCode: e.response?.statusCode);
+      _throwCommonOrServerException(e, msg);
     }
   }
 
@@ -963,7 +1003,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
           defaultCooldownSeconds: AppConstants.otpLockoutSeconds,
         );
       }
-      throw ServerException(message: msg, statusCode: e.response?.statusCode);
+      _throwCommonOrServerException(e, msg);
     }
   }
 

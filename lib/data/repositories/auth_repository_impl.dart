@@ -32,6 +32,13 @@ class AuthRepositoryImpl implements AuthRepository {
     );
   }
 
+  Failure _toServerFailure(ServerException e) {
+    if (e is MobileClientAuthException) {
+      return MobileClientAuthFailure(message: e.message, statusCode: e.statusCode);
+    }
+    return ServerFailure(message: e.message, statusCode: e.statusCode);
+  }
+
   @override
   Future<Either<Failure, LoginResponseEntity>> loginWithEmailPassword({
     String? email,
@@ -99,7 +106,7 @@ class AuthRepositoryImpl implements AuthRepository {
     } on RateLimitException catch (e) {
       return Left(_toRateLimitFailure(e));
     } on ServerException catch (e) {
-      return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
+      return Left(_toServerFailure(e));
     } catch (e) {
       return Left(ServerFailure(message: e.toString()));
     }
@@ -160,7 +167,7 @@ class AuthRepositoryImpl implements AuthRepository {
     } on RateLimitException catch (e) {
       return Left(_toRateLimitFailure(e));
     } on ServerException catch (e) {
-      return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
+      return Left(_toServerFailure(e));
     } catch (e) {
       return Left(ServerFailure(message: e.toString()));
     }
@@ -183,7 +190,7 @@ class AuthRepositoryImpl implements AuthRepository {
     } on RateLimitException catch (e) {
       return Left(_toRateLimitFailure(e));
     } on ServerException catch (e) {
-      return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
+      return Left(_toServerFailure(e));
     } catch (e) {
       return Left(ServerFailure(message: e.toString()));
     }
@@ -191,9 +198,14 @@ class AuthRepositoryImpl implements AuthRepository {
 
   @override
   Future<Either<Failure, SendPhoneOtpResultEntity>> sendPhoneOtp(
-      String phone) async {
+    String phone, {
+    String? phoneCountryCode,
+  }) async {
     try {
-      final result = await remoteDataSource.sendPhoneOtp(phone: phone);
+      final result = await remoteDataSource.sendPhoneOtp(
+        phone: phone,
+        phoneCountryCode: phoneCountryCode,
+      );
       return Right(result);
     } on SuspendedException catch (e) {
       return Left(
@@ -201,7 +213,7 @@ class AuthRepositoryImpl implements AuthRepository {
     } on RateLimitException catch (e) {
       return Left(_toRateLimitFailure(e));
     } on ServerException catch (e) {
-      return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
+      return Left(_toServerFailure(e));
     } catch (e) {
       return Left(ServerFailure(message: e.toString()));
     }
@@ -210,6 +222,7 @@ class AuthRepositoryImpl implements AuthRepository {
   @override
   Future<Either<Failure, LoginResponseEntity>> verifyPhoneOtp({
     required String phone,
+    String? phoneCountryCode,
     required String otp,
     required String deviceId,
     required String platform,
@@ -219,6 +232,7 @@ class AuthRepositoryImpl implements AuthRepository {
     try {
       final response = await remoteDataSource.verifyPhoneOtp(
         phone: phone,
+        phoneCountryCode: phoneCountryCode,
         otp: otp,
         deviceId: deviceId,
         platform: platform,
@@ -252,7 +266,7 @@ class AuthRepositoryImpl implements AuthRepository {
     } on RateLimitException catch (e) {
       return Left(_toRateLimitFailure(e));
     } on ServerException catch (e) {
-      return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
+      return Left(_toServerFailure(e));
     } catch (e) {
       return Left(ServerFailure(message: e.toString()));
     }
@@ -274,7 +288,7 @@ class AuthRepositoryImpl implements AuthRepository {
     } on RateLimitException catch (e) {
       return Left(_toRateLimitFailure(e));
     } on ServerException catch (e) {
-      return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
+      return Left(_toServerFailure(e));
     } catch (e) {
       return Left(ServerFailure(message: e.toString()));
     }
@@ -324,7 +338,7 @@ class AuthRepositoryImpl implements AuthRepository {
     } on RateLimitException catch (e) {
       return Left(_toRateLimitFailure(e));
     } on ServerException catch (e) {
-      return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
+      return Left(_toServerFailure(e));
     } catch (e) {
       return Left(ServerFailure(message: e.toString()));
     }
@@ -338,7 +352,7 @@ class AuthRepositoryImpl implements AuthRepository {
     } on RateLimitException catch (e) {
       return Left(_toRateLimitFailure(e));
     } on ServerException catch (e) {
-      return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
+      return Left(_toServerFailure(e));
     } catch (e) {
       return Left(ServerFailure(message: e.toString()));
     }
@@ -362,7 +376,7 @@ class AuthRepositoryImpl implements AuthRepository {
     } on RateLimitException catch (e) {
       return Left(_toRateLimitFailure(e));
     } on ServerException catch (e) {
-      return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
+      return Left(_toServerFailure(e));
     } catch (e) {
       return Left(ServerFailure(message: e.toString()));
     }
@@ -379,7 +393,7 @@ class AuthRepositoryImpl implements AuthRepository {
     } on RateLimitException catch (e) {
       return Left(_toRateLimitFailure(e));
     } on ServerException catch (e) {
-      return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
+      return Left(_toServerFailure(e));
     } catch (e) {
       return Left(ServerFailure(message: e.toString()));
     }
@@ -396,7 +410,7 @@ class AuthRepositoryImpl implements AuthRepository {
     } on RateLimitException catch (e) {
       return Left(_toRateLimitFailure(e));
     } on ServerException catch (e) {
-      return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
+      return Left(_toServerFailure(e));
     } catch (e) {
       return Left(ServerFailure(message: e.toString()));
     }
@@ -420,7 +434,7 @@ class AuthRepositoryImpl implements AuthRepository {
     } on RateLimitException catch (e) {
       return Left(_toRateLimitFailure(e));
     } on ServerException catch (e) {
-      return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
+      return Left(_toServerFailure(e));
     } catch (e) {
       return Left(ServerFailure(message: e.toString()));
     }
@@ -436,7 +450,7 @@ class AuthRepositoryImpl implements AuthRepository {
     } on RateLimitException catch (e) {
       return Left(_toRateLimitFailure(e));
     } on ServerException catch (e) {
-      return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
+      return Left(_toServerFailure(e));
     } catch (e) {
       return Left(ServerFailure(message: e.toString()));
     }
@@ -507,7 +521,7 @@ class AuthRepositoryImpl implements AuthRepository {
 
       return Right(rider);
     } on ServerException catch (e) {
-      return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
+      return Left(_toServerFailure(e));
     } catch (e) {
       return Left(ServerFailure(message: e.toString()));
     }
@@ -525,6 +539,7 @@ class AuthRepositoryImpl implements AuthRepository {
     String? drivingLicense,
     String? deviceId,
     String? platform,
+    String? appVersion,
   }) async {
     try {
       final result = await remoteDataSource.selfRegister(
@@ -538,6 +553,7 @@ class AuthRepositoryImpl implements AuthRepository {
         drivingLicense: drivingLicense,
         deviceId: deviceId,
         platform: platform,
+        appVersion: appVersion,
       );
       return Right(result);
     } on RateLimitException catch (e) {
@@ -546,7 +562,7 @@ class AuthRepositoryImpl implements AuthRepository {
       return Left(
           SuspendedFailure(message: e.message, authStatus: e.authStatus));
     } on ServerException catch (e) {
-      return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
+      return Left(_toServerFailure(e));
     } catch (e) {
       return Left(ServerFailure(message: e.toString()));
     }
@@ -571,7 +587,7 @@ class AuthRepositoryImpl implements AuthRepository {
     } on RateLimitException catch (e) {
       return Left(_toRateLimitFailure(e));
     } on ServerException catch (e) {
-      return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
+      return Left(_toServerFailure(e));
     } catch (e) {
       return Left(ServerFailure(message: e.toString()));
     }
@@ -593,7 +609,7 @@ class AuthRepositoryImpl implements AuthRepository {
     } on RateLimitException catch (e) {
       return Left(_toRateLimitFailure(e));
     } on ServerException catch (e) {
-      return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
+      return Left(_toServerFailure(e));
     } catch (e) {
       return Left(ServerFailure(message: e.toString()));
     }
@@ -632,7 +648,7 @@ class AuthRepositoryImpl implements AuthRepository {
       await localDataSource.saveToken(newToken);
       return Right(newToken);
     } on ServerException catch (e) {
-      return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
+      return Left(_toServerFailure(e));
     } catch (e) {
       return Left(AuthFailure(message: e.toString()));
     }
@@ -659,7 +675,7 @@ class AuthRepositoryImpl implements AuthRepository {
       }
       return Right(result);
     } on ServerException catch (e) {
-      return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
+      return Left(_toServerFailure(e));
     } catch (e) {
       return Left(ServerFailure(message: e.toString()));
     }
@@ -674,7 +690,7 @@ class AuthRepositoryImpl implements AuthRepository {
           await remoteDataSource.unregisterDeviceToken(deviceId: deviceId);
       return Right(result);
     } on ServerException catch (e) {
-      return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
+      return Left(_toServerFailure(e));
     } catch (e) {
       return Left(ServerFailure(message: e.toString()));
     }

@@ -9,6 +9,7 @@ class RiderModel extends RiderEntity {
     required super.id,
     required super.name,
     required super.phone,
+    super.phoneCountryCode,
     required super.email,
     required super.avatar,
     required super.rating,
@@ -200,10 +201,18 @@ class RiderModel extends RiderEntity {
         (json['totalEarnings'] as num?)?.toDouble() ??
         0.0;
 
+    final phoneCountryCodeVal = rider['phoneCountryCode'] as String? ??
+        rider['phone_country_code'] as String? ??
+        user?['phoneCountryCode'] as String? ??
+        user?['phone_country_code'] as String? ??
+        json['phoneCountryCode'] as String? ??
+        json['phone_country_code'] as String?;
+
     return RiderModel(
       id: rider['id'] as String? ?? json['id'] as String? ?? user?['id'] as String? ?? '',
       name: nameVal,
       phone: phoneVal,
+      phoneCountryCode: phoneCountryCodeVal,
       email: emailVal,
       avatar: avatarVal,
       rating: ratingVal,
@@ -307,6 +316,7 @@ class RiderModel extends RiderEntity {
       'id': id,
       'name': name,
       'phone': phone,
+      if (phoneCountryCode != null) 'phoneCountryCode': phoneCountryCode,
       'email': email,
       'avatar': avatar,
       'rating': rating,
@@ -350,6 +360,7 @@ class RiderModel extends RiderEntity {
       id: entity.id,
       name: entity.name,
       phone: entity.phone,
+      phoneCountryCode: entity.phoneCountryCode,
       email: entity.email,
       avatar: entity.avatar,
       rating: entity.rating,

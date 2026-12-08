@@ -8,7 +8,13 @@ class SendPhoneOtpUseCase {
 
   SendPhoneOtpUseCase(this.repository);
 
-  Future<Either<Failure, SendPhoneOtpResultEntity>> call(String phone) {
-    return repository.sendPhoneOtp(phone);
+  Future<Either<Failure, SendPhoneOtpResultEntity>> call(
+    String phone, {
+    String? phoneCountryCode,
+  }) {
+    return repository.sendPhoneOtp(
+      phone,
+      phoneCountryCode: phoneCountryCode,
+    );
   }
 }

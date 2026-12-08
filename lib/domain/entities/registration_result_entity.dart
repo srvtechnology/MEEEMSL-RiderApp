@@ -65,16 +65,18 @@ class VerifyRegistrationResultEntity extends Equatable {
 class ResendOtpResultEntity extends Equatable {
   final String email;
   final String phone;
+  final String message;
   final int expiresIn;
   final int resendCooldown;
 
   const ResendOtpResultEntity({
     this.email = '',
     this.phone = '',
+    this.message = '',
     this.expiresIn = 600,
     this.resendCooldown = 60,
   });
 
   @override
-  List<Object?> get props => [email, phone, expiresIn, resendCooldown];
+  List<Object?> get props => [email, phone, message, expiresIn, resendCooldown];
 }

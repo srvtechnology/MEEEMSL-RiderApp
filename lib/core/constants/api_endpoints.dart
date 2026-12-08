@@ -174,12 +174,19 @@ class ApiEndpoints {
     return cleanPath == v1Notifications || cleanPath == v1NotificationsUnreadCount;
   }
 
-  /// Returns true if [path] is documented in Part 1, Part 2, Part 6, Part 8, Legal, Partner, or v1 Notifications endpoints.
+  /// Returns true if [path] is a Rider Email OTP endpoint (/auth/email-otp/*)
+  static bool isEmailOtpEndpoint(String path) {
+    final cleanPath = normalizePath(path);
+    return cleanPath == emailOtpSend || cleanPath == emailOtpVerify;
+  }
+
+  /// Returns true if [path] is documented in Part 1, Part 2, Part 6, Part 8, Email OTP, Legal, Partner, or v1 Notifications endpoints.
   static bool isDocumentedEndpoint(String path) {
     return isPart1Endpoint(path) ||
         isPart2Endpoint(path) ||
         isPart6Endpoint(path) ||
         isPart8Endpoint(path) ||
+        isEmailOtpEndpoint(path) ||
         isLegalEndpoint(path) ||
         isPartnerEndpoint(path) ||
         isV1NotificationsEndpoint(path);
