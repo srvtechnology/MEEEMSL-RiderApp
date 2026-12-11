@@ -1,4 +1,5 @@
 import '../../domain/entities/rider_revenue_entity.dart';
+import 'rider_delivery_stats_model.dart';
 import 'rider_ledger_model.dart';
 
 double _parseDouble(dynamic value, {double fallback = 0.0}) {
@@ -360,6 +361,9 @@ class RiderRevenueFiltersModel extends RiderRevenueFiltersEntity {
   const RiderRevenueFiltersModel({
     super.status,
     super.period,
+    super.startDate,
+    super.endDate,
+    super.isCustom,
     super.search,
   });
 
@@ -367,6 +371,9 @@ class RiderRevenueFiltersModel extends RiderRevenueFiltersEntity {
     return RiderRevenueFiltersModel(
       status: json['status']?.toString() ?? 'all',
       period: json['period']?.toString() ?? 'all',
+      startDate: json['startDate']?.toString(),
+      endDate: json['endDate']?.toString(),
+      isCustom: json['isCustom'] == true,
       search: json['search']?.toString() ?? '',
     );
   }
@@ -375,6 +382,9 @@ class RiderRevenueFiltersModel extends RiderRevenueFiltersEntity {
     return {
       'status': status,
       'period': period,
+      if (startDate != null) 'startDate': startDate,
+      if (endDate != null) 'endDate': endDate,
+      'isCustom': isCustom,
       'search': search,
     };
   }
@@ -387,6 +397,8 @@ class RiderRevenueDataModel extends RiderRevenueDataEntity {
     required super.filters,
     required super.count,
     required super.deliveries,
+    super.deliveryStats,
+    super.dailyBreakdown = const [],
   });
 
   factory RiderRevenueDataModel.fromJson(Map<String, dynamic> json) {
@@ -406,6 +418,25 @@ class RiderRevenueDataModel extends RiderRevenueDataEntity {
             .toList() ??
         <RiderRevenueDeliveryModel>[];
 
+    final rawBreakdownList = json['dailyBreakdown'] as List?;
+    final parsedBreakdown = rawBreakdownList
+            ?.whereType<Map>()
+            .map((e) => DailyBreakdownPointModel.fromJson(Map<String, dynamic>.from(e)))
+            .toList() ??
+        const <DailyBreakdownPointModel>[];
+
+    final deliveryStatsMap = json['deliveryStats'] is Map
+        ? Map<String, dynamic>.from(json['deliveryStats'] as Map)
+        : null;
+    final parsedDeliveryStats = deliveryStatsMap != null
+        ? RiderDeliveryStatsBundleModel.fromJson(
+            deliveryStatsMap,
+            externalDailyBreakdown: rawBreakdownList,
+            externalFilters: filtersMap.isNotEmpty ? filtersMap : null,
+            fallbackCurrency: summaryMap['currency']?.toString(),
+          )
+        : null;
+
     return RiderRevenueDataModel(
       summary: RiderRevenueSummaryModel.fromJson(summaryMap),
       riderBankDetails: bankDetailsMap != null
@@ -414,6 +445,8 @@ class RiderRevenueDataModel extends RiderRevenueDataEntity {
       filters: RiderRevenueFiltersModel.fromJson(filtersMap),
       count: _parseInt(json['count'], fallback: rawDeliveries.length),
       deliveries: rawDeliveries,
+      deliveryStats: parsedDeliveryStats,
+      dailyBreakdown: parsedBreakdown,
     );
   }
 
@@ -426,6 +459,12 @@ class RiderRevenueDataModel extends RiderRevenueDataEntity {
       'filters': (filters as RiderRevenueFiltersModel).toJson(),
       'count': count,
       'deliveries': deliveries.map((e) => (e as RiderRevenueDeliveryModel).toJson()).toList(),
+      if (deliveryStats != null)
+        'deliveryStats': RiderDeliveryStatsBundleModel.fromEntity(deliveryStats!).toJson(),
+      if (dailyBreakdown.isNotEmpty)
+        'dailyBreakdown': dailyBreakdown
+            .map((e) => DailyBreakdownPointModel.fromEntity(e).toJson())
+            .toList(),
     };
   }
 }

@@ -74,6 +74,28 @@ class Formatters {
     return DateFormat('MMM d').format(dateTime);
   }
 
+  /// Formats a [DateTime] as `YYYY-MM-DD` for `/delivery-stats`, `/revenue`, and `/orders` query params.
+  static String formatApiDate(DateTime dateTime) {
+    final local = dateTime.toLocal();
+    return DateFormat('yyyy-MM-dd').format(local);
+  }
+
+  /// Returns an error message if [startDate] > [endDate], or `null` when valid.
+  static String? validateDateRange(String? startDate, String? endDate) {
+    final s = startDate?.trim();
+    final e = endDate?.trim();
+    if (s == null || s.isEmpty || e == null || e.isEmpty) return null;
+    final parsedStart = DateTime.tryParse(s);
+    final parsedEnd = DateTime.tryParse(e);
+    if (parsedStart == null || parsedEnd == null) {
+      return 'Invalid date format. Please use YYYY-MM-DD.';
+    }
+    if (parsedStart.isAfter(parsedEnd)) {
+      return 'Invalid date range: startDate cannot be after endDate.';
+    }
+    return null;
+  }
+
   /// Strips alphabetic characters and symbols from a local phone number, keeping digits only.
   /// Conforms to MEEEM Mobile API Security Guide Section A.2.
   static String sanitizeLocalPhone(String input) {

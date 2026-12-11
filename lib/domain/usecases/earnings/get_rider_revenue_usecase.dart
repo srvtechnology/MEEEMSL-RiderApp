@@ -11,11 +11,15 @@ class GetRiderRevenueUseCase {
   Future<Either<Failure, RiderRevenueDataEntity>> call({
     String status = 'all',
     String period = 'all',
+    String? startDate,
+    String? endDate,
     String search = '',
   }) {
     return repository.getRiderRevenue(
       status: status,
       period: period,
+      startDate: startDate,
+      endDate: endDate,
       search: search,
     );
   }

@@ -7,6 +7,7 @@ import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/custom_card.dart';
 import '../../../../core/widgets/delivery_earning_badge.dart';
 import '../../../../core/widgets/status_badge.dart';
+import '../../../widgets/delivery_stats_widgets.dart';
 import '../controllers/orders_controller.dart';
 import 'order_details_view.dart';
 
@@ -28,9 +29,9 @@ class OrderHistoryView extends GetView<OrdersController> {
       ),
       body: Column(
         children: [
-          // Filter Chips
+          // Status Filter Chips
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
             child: Obx(() => SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
@@ -44,6 +45,30 @@ class OrderHistoryView extends GetView<OrdersController> {
                       _buildFilterChip('Cancelled', 'cancelled'),
                     ],
                   ),
+                )),
+          ),
+          // Period & Custom Date Range Filter + Search
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: Obx(() => Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    DeliveryPeriodFilterBar(
+                      selectedPeriod: controller.selectedPeriod.value,
+                      customStartDate: controller.customStartDate.value,
+                      customEndDate: controller.customEndDate.value,
+                      onPeriodSelected: controller.setPeriodFilter,
+                      onCustomRangeSelected: controller.setCustomDateRange,
+                      onClearCustomRange: controller.clearCustomDateRange,
+                    ),
+                    const SizedBox(height: 8),
+                    _buildSearchBar(context),
+                    if (controller.deliveryStats.value != null &&
+                        controller.selectedPeriod.value != 'all') ...[
+                      const SizedBox(height: 8),
+                      _buildSelectedRangeBanner(),
+                    ],
+                  ],
                 )),
           ),
           const Divider(height: 1),
@@ -234,6 +259,83 @@ class OrderHistoryView extends GetView<OrdersController> {
         fontWeight: FontWeight.w600,
       ),
       onSelected: (_) => controller.filterHistory(value),
+    );
+  }
+
+  Widget _buildSearchBar(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final borderColor = isDark ? AppColors.darkCardBorder : AppColors.lightCardBorder;
+    return Container(
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: borderColor),
+      ),
+      child: TextField(
+        controller: controller.searchController,
+        style: const TextStyle(fontSize: 13),
+        onChanged: controller.onSearchChanged,
+        onSubmitted: controller.setSearchQuery,
+        decoration: InputDecoration(
+          filled: false,
+          isDense: true,
+          hintText: 'Search order #, customer, city, or store...',
+          hintStyle: TextStyle(fontSize: 12.5, color: AppColors.textSecondaryLight),
+          prefixIcon: const Icon(Icons.search_rounded, size: 19, color: AppColors.primary),
+          suffixIcon: controller.searchQuery.value.isNotEmpty
+              ? IconButton(
+                  icon: const Icon(Icons.close_rounded, size: 17),
+                  onPressed: controller.clearSearch,
+                )
+              : null,
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSelectedRangeBanner() {
+    final stats = controller.deliveryStats.value;
+    if (stats == null) return const SizedBox.shrink();
+    final bucket = stats.selectedRange;
+    final label = bucket.label.isNotEmpty ? bucket.label : controller.selectedPeriod.value;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: AppColors.primary.withAlpha(14),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.primary.withAlpha(45)),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Expanded(
+            child: Text(
+              '$label • ${bucket.deliveredCount} delivered',
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.primary,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            Formatters.formatRevenueAmount(bucket.earnings, currency: stats.currency),
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              color: AppColors.primary,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

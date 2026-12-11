@@ -3,6 +3,7 @@ import 'user_model.dart';
 import 'rider_model.dart';
 import 'registered_device_model.dart';
 import 'payment_lock_model.dart';
+import 'rider_delivery_stats_model.dart';
 
 class NotificationsSettingsModel extends NotificationsSettingsEntity {
   const NotificationsSettingsModel({
@@ -109,13 +110,31 @@ class RiderStatsModel extends RiderStatsEntity {
     super.totalEarnings = 0.0,
     super.completedDeliveriesCount = 0,
     super.activeDeliveriesCount = 0,
+    super.dailyDeliveriesCount = 0,
+    super.weeklyDeliveriesCount = 0,
+    super.monthlyDeliveriesCount = 0,
+    super.deliveryStats,
   });
 
   factory RiderStatsModel.fromJson(Map<String, dynamic> json) {
+    final dsRaw = json['deliveryStats'];
+    final deliveryStats = dsRaw is Map
+        ? RiderDeliveryStatsBundleModel.fromJson(Map<String, dynamic>.from(dsRaw))
+        : null;
     return RiderStatsModel(
       totalEarnings: (json['totalEarnings'] as num?)?.toDouble() ?? 0.0,
       completedDeliveriesCount: (json['completedDeliveriesCount'] as num?)?.toInt() ?? 0,
       activeDeliveriesCount: (json['activeDeliveriesCount'] as num?)?.toInt() ?? 0,
+      dailyDeliveriesCount: (json['dailyDeliveriesCount'] as num?)?.toInt() ??
+          deliveryStats?.daily.deliveredCount ??
+          0,
+      weeklyDeliveriesCount: (json['weeklyDeliveriesCount'] as num?)?.toInt() ??
+          deliveryStats?.weekly.deliveredCount ??
+          0,
+      monthlyDeliveriesCount: (json['monthlyDeliveriesCount'] as num?)?.toInt() ??
+          deliveryStats?.monthly.deliveredCount ??
+          0,
+      deliveryStats: deliveryStats,
     );
   }
 
@@ -124,6 +143,11 @@ class RiderStatsModel extends RiderStatsEntity {
       'totalEarnings': totalEarnings,
       'completedDeliveriesCount': completedDeliveriesCount,
       'activeDeliveriesCount': activeDeliveriesCount,
+      if (dailyDeliveriesCount > 0) 'dailyDeliveriesCount': dailyDeliveriesCount,
+      if (weeklyDeliveriesCount > 0) 'weeklyDeliveriesCount': weeklyDeliveriesCount,
+      if (monthlyDeliveriesCount > 0) 'monthlyDeliveriesCount': monthlyDeliveriesCount,
+      if (deliveryStats != null)
+        'deliveryStats': RiderDeliveryStatsBundleModel.fromEntity(deliveryStats!).toJson(),
     };
   }
 
@@ -132,6 +156,10 @@ class RiderStatsModel extends RiderStatsEntity {
       totalEarnings: entity.totalEarnings,
       completedDeliveriesCount: entity.completedDeliveriesCount,
       activeDeliveriesCount: entity.activeDeliveriesCount,
+      dailyDeliveriesCount: entity.dailyDeliveriesCount,
+      weeklyDeliveriesCount: entity.weeklyDeliveriesCount,
+      monthlyDeliveriesCount: entity.monthlyDeliveriesCount,
+      deliveryStats: entity.deliveryStats,
     );
   }
 }
@@ -148,6 +176,7 @@ class RiderSettingsModel extends RiderSettingsEntity {
     super.navigation = const NavigationSettingsModel(),
     super.appPreferences = const AppPreferencesSettingsModel(),
     super.stats,
+    super.deliveryStats,
     super.paymentLock,
   });
 
@@ -187,6 +216,12 @@ class RiderSettingsModel extends RiderSettingsEntity {
         ? RiderStatsModel.fromJson(json['stats'] as Map<String, dynamic>)
         : null;
 
+    final topDeliveryStats = json['deliveryStats'] is Map
+        ? RiderDeliveryStatsBundleModel.fromJson(
+            Map<String, dynamic>.from(json['deliveryStats'] as Map),
+          )
+        : stats?.deliveryStats;
+
     final paymentLock = json['paymentLock'] is Map<String, dynamic>
         ? PaymentLockModel.fromJson(json['paymentLock'] as Map<String, dynamic>)
         : null;
@@ -199,6 +234,7 @@ class RiderSettingsModel extends RiderSettingsEntity {
       navigation: nav,
       appPreferences: prefs,
       stats: stats,
+      deliveryStats: topDeliveryStats,
       paymentLock: paymentLock,
     );
   }
@@ -217,6 +253,8 @@ class RiderSettingsModel extends RiderSettingsEntity {
       'appPreferences': AppPreferencesSettingsModel.fromEntity(appPreferences).toJson(),
       if (stats != null)
         'stats': (stats is RiderStatsModel ? stats as RiderStatsModel : RiderStatsModel.fromEntity(stats!)).toJson(),
+      if (deliveryStats != null)
+        'deliveryStats': RiderDeliveryStatsBundleModel.fromEntity(deliveryStats!).toJson(),
       if (paymentLock != null)
         'paymentLock': (paymentLock is PaymentLockModel
                 ? paymentLock as PaymentLockModel
@@ -234,6 +272,7 @@ class RiderSettingsModel extends RiderSettingsEntity {
       navigation: entity.navigation,
       appPreferences: entity.appPreferences,
       stats: entity.stats != null ? RiderStatsModel.fromEntity(entity.stats!) : null,
+      deliveryStats: entity.deliveryStats,
       paymentLock: entity.paymentLock,
     );
   }

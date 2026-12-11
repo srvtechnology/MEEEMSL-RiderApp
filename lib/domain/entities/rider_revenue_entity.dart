@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'rider_delivery_stats_entity.dart';
 import 'rider_ledger_entity.dart';
 
 class RiderBankDetailsEntity extends Equatable {
@@ -300,16 +301,22 @@ class RiderRevenueDeliveryEntity extends Equatable {
 class RiderRevenueFiltersEntity extends Equatable {
   final String status;
   final String period;
+  final String? startDate;
+  final String? endDate;
+  final bool isCustom;
   final String search;
 
   const RiderRevenueFiltersEntity({
     this.status = 'all',
     this.period = 'all',
+    this.startDate,
+    this.endDate,
+    this.isCustom = false,
     this.search = '',
   });
 
   @override
-  List<Object?> get props => [status, period, search];
+  List<Object?> get props => [status, period, startDate, endDate, isCustom, search];
 }
 
 class RiderRevenueDataEntity extends Equatable {
@@ -318,6 +325,8 @@ class RiderRevenueDataEntity extends Equatable {
   final RiderRevenueFiltersEntity filters;
   final int count;
   final List<RiderRevenueDeliveryEntity> deliveries;
+  final RiderDeliveryStatsBundleEntity? deliveryStats;
+  final List<DailyBreakdownPointEntity> dailyBreakdown;
 
   const RiderRevenueDataEntity({
     required this.summary,
@@ -325,8 +334,18 @@ class RiderRevenueDataEntity extends Equatable {
     required this.filters,
     required this.count,
     required this.deliveries,
+    this.deliveryStats,
+    this.dailyBreakdown = const [],
   });
 
   @override
-  List<Object?> get props => [summary, riderBankDetails, filters, count, deliveries];
+  List<Object?> get props => [
+        summary,
+        riderBankDetails,
+        filters,
+        count,
+        deliveries,
+        deliveryStats,
+        dailyBreakdown,
+      ];
 }

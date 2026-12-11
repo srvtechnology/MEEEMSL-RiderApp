@@ -2,6 +2,7 @@ import 'package:dartz/dartz.dart';
 import '../../core/error/exceptions.dart';
 import '../../core/error/failures.dart';
 import '../../domain/entities/order_entity.dart';
+import '../../domain/entities/rider_delivery_stats_entity.dart';
 import '../../domain/repositories/order_repository.dart';
 import '../datasources/order_remote_datasource.dart';
 
@@ -97,10 +98,46 @@ class OrderRepositoryImpl implements OrderRepository {
   }
 
   @override
-  Future<Either<Failure, List<OrderEntity>>> getOrderHistory({String? statusFilter}) async {
+  Future<Either<Failure, List<OrderEntity>>> getOrderHistory({
+    String? statusFilter,
+    String? period,
+    String? startDate,
+    String? endDate,
+    String? search,
+  }) async {
     try {
-      final history = await remoteDataSource.getOrderHistory(statusFilter: statusFilter);
+      final history = await remoteDataSource.getOrderHistory(
+        statusFilter: statusFilter,
+        period: period,
+        startDate: startDate,
+        endDate: endDate,
+        search: search,
+      );
       return Right(history);
+    } on ServerException catch (e) {
+      return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
+    } catch (e) {
+      return Left(ServerFailure(message: e.toString()));
+    }
+  }
+
+  @override
+  Future<Either<Failure, RiderOrdersPageResultEntity>> getOrdersWithStats({
+    String? statusFilter,
+    String? period,
+    String? startDate,
+    String? endDate,
+    String? search,
+  }) async {
+    try {
+      final result = await remoteDataSource.getOrdersWithStats(
+        statusFilter: statusFilter,
+        period: period,
+        startDate: startDate,
+        endDate: endDate,
+        search: search,
+      );
+      return Right(result);
     } on ServerException catch (e) {
       return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
     } catch (e) {

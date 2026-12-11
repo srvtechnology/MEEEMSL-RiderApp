@@ -3,14 +3,17 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import '../../../../core/constants/app_constants.dart';
+import '../../../../core/utils/formatters.dart';
 import '../../../../core/services/device_info_service.dart';
 import '../../../../core/services/location_service.dart';
 import '../../../../core/services/notification_service.dart';
 import '../../../../core/services/socket_service.dart';
 import '../../../../domain/entities/order_entity.dart';
+import '../../../../domain/entities/rider_delivery_stats_entity.dart';
 import '../../../../domain/usecases/dashboard/toggle_online_status_usecase.dart';
 import '../../../../domain/usecases/dashboard/get_rider_status_usecase.dart';
 import '../../../../domain/usecases/dashboard/get_dashboard_summary_usecase.dart';
+import '../../../../domain/usecases/earnings/get_delivery_stats_usecase.dart';
 import '../../../../domain/usecases/orders/get_active_orders_usecase.dart';
 import '../../../../domain/usecases/orders/get_incoming_order_usecase.dart';
 import '../../../../domain/usecases/orders/accept_order_usecase.dart';
@@ -19,14 +22,17 @@ import '../../../../domain/usecases/orders/update_order_status_usecase.dart';
 import '../../../../domain/usecases/orders/get_order_details_usecase.dart';
 import '../../../../data/datasources/auth_local_datasource.dart';
 import '../../../../data/models/order_model.dart';
+import '../../../../data/models/rider_delivery_stats_model.dart';
 import '../widgets/incoming_order_modal.dart';
 import '../../../routes/app_routes.dart';
+import '../../main_layout/controllers/main_layout_controller.dart';
 import '../../orders/controllers/orders_controller.dart';
 
 class DashboardController extends GetxController {
   final ToggleOnlineStatusUseCase toggleOnlineStatusUseCase;
   final GetRiderStatusUseCase? getRiderStatusUseCase;
   final GetDashboardSummaryUseCase getDashboardSummaryUseCase;
+  final GetDeliveryStatsUseCase? getDeliveryStatsUseCase;
   final GetActiveOrdersUseCase getActiveOrdersUseCase;
   final GetIncomingOrderUseCase getIncomingOrderUseCase;
   final AcceptOrderUseCase acceptOrderUseCase;
@@ -38,6 +44,7 @@ class DashboardController extends GetxController {
     required this.toggleOnlineStatusUseCase,
     this.getRiderStatusUseCase,
     required this.getDashboardSummaryUseCase,
+    this.getDeliveryStatsUseCase,
     required this.getActiveOrdersUseCase,
     required this.getIncomingOrderUseCase,
     required this.acceptOrderUseCase,
@@ -45,6 +52,12 @@ class DashboardController extends GetxController {
     this.updateOrderStatusUseCase,
     this.getOrderDetailsUseCase,
   });
+
+  GetDeliveryStatsUseCase? get _deliveryStatsUseCase =>
+      getDeliveryStatsUseCase ??
+      (Get.isRegistered<GetDeliveryStatsUseCase>()
+          ? Get.find<GetDeliveryStatsUseCase>()
+          : null);
 
   GetRiderStatusUseCase? get _riderStatusUseCase =>
       getRiderStatusUseCase ??
@@ -121,6 +134,14 @@ class DashboardController extends GetxController {
   final acceptanceRate = 100.0.obs;
   final rating = 5.0.obs;
   final onlineHours = 0.0.obs;
+
+  // Delivery Stats & Custom Range Observables
+  final deliveryStats = Rxn<RiderDeliveryStatsBundleEntity>();
+  final selectedStatsPeriod = 'week'.obs;
+  final customStartDate = RxnString();
+  final customEndDate = RxnString();
+  final isStatsLoading = false.obs;
+  final statsError = RxnString();
   
   final activeOrder = Rxn<OrderEntity>();
   final incomingOrder = Rxn<OrderEntity>();
@@ -197,6 +218,17 @@ class DashboardController extends GetxController {
           acceptanceRate.value = (data['acceptanceRate'] as num?)?.toDouble() ?? 100.0;
           rating.value = (data['rating'] as num?)?.toDouble() ?? 5.0;
           onlineHours.value = (data['onlineHours'] as num?)?.toDouble() ?? 0.0;
+          if (data['deliveryStats'] is Map) {
+            deliveryStats.value = RiderDeliveryStatsBundleModel.fromJson(
+              Map<String, dynamic>.from(data['deliveryStats'] as Map),
+            );
+          }
+        }
+        final rawStats = storage.read(AppConstants.deliveryStatsCacheKey);
+        if (rawStats is Map && deliveryStats.value == null) {
+          deliveryStats.value = RiderDeliveryStatsBundleModel.fromJson(
+            Map<String, dynamic>.from(rawStats),
+          );
         }
       } catch (_) {}
       try {
@@ -357,9 +389,26 @@ class DashboardController extends GetxController {
             acceptanceRate.value = (data['acceptanceRate'] as num?)?.toDouble() ?? 100.0;
             rating.value = (data['rating'] as num?)?.toDouble() ?? 5.0;
             onlineHours.value = (data['onlineHours'] as num?)?.toDouble() ?? 0.0;
+            if (data['deliveryStats'] is Map) {
+              final parsedStats = RiderDeliveryStatsBundleModel.fromJson(
+                Map<String, dynamic>.from(data['deliveryStats'] as Map),
+              );
+              // Keep active custom range bucket if user already selected one on Dashboard
+              final existingCustom = deliveryStats.value?.custom;
+              final hasActiveCustom = customStartDate.value != null || customEndDate.value != null;
+              deliveryStats.value = hasActiveCustom && parsedStats.custom == null && existingCustom != null
+                  ? parsedStats.copyWith(custom: existingCustom)
+                  : parsedStats;
+            }
             if (Get.isRegistered<GetStorage>()) {
               try {
                 Get.find<GetStorage>().write(AppConstants.dashboardSummaryCacheKey, data);
+                if (data['deliveryStats'] is Map) {
+                  Get.find<GetStorage>().write(
+                    AppConstants.deliveryStatsCacheKey,
+                    data['deliveryStats'],
+                  );
+                }
               } catch (_) {}
             }
           },
@@ -989,5 +1038,146 @@ class DashboardController extends GetxController {
             snackPosition: SnackPosition.TOP);
       }
     });
+  }
+
+  /// Returns authoritative [deliveryStats] or a fallback derived from dashboard summary metrics.
+  RiderDeliveryStatsBundleEntity get effectiveDeliveryStats {
+    final stats = deliveryStats.value;
+    if (stats != null) return stats;
+    final activeCount = hasActiveDelivery ? 1 : 0;
+    return RiderDeliveryStatsBundleEntity(
+      daily: DeliveryBucketStatsEntity(
+        label: 'Daily (Today)',
+        period: 'today',
+        deliveredCount: todayDeliveries.value,
+        inProgressCount: activeCount,
+        totalAssignedCount: todayDeliveries.value + activeCount,
+        earnings: todayEarnings.value,
+      ),
+      weekly: DeliveryBucketStatsEntity(
+        label: 'Weekly (7 Days)',
+        period: 'week',
+        deliveredCount: todayDeliveries.value,
+        inProgressCount: activeCount,
+        totalAssignedCount: todayDeliveries.value + activeCount,
+        earnings: todayEarnings.value,
+      ),
+      monthly: DeliveryBucketStatsEntity(
+        label: 'Monthly (This Month)',
+        period: 'month',
+        deliveredCount: todayDeliveries.value,
+        inProgressCount: activeCount,
+        totalAssignedCount: todayDeliveries.value + activeCount,
+        earnings: todayEarnings.value,
+      ),
+      allTime: DeliveryBucketStatsEntity(
+        label: 'All Time',
+        period: 'all',
+        deliveredCount: totalDeliveries.value,
+        inProgressCount: activeCount,
+        totalAssignedCount: totalDeliveries.value + activeCount,
+        earnings: totalEarnings.value,
+      ),
+    );
+  }
+
+  /// Fetches `/mobileapi/rider/delivery-stats` for a preset or custom date range.
+  Future<void> fetchDeliveryStats({
+    String period = 'week',
+    String? startDate,
+    String? endDate,
+  }) async {
+    final rangeError = Formatters.validateDateRange(startDate, endDate);
+    if (rangeError != null) {
+      statsError.value = rangeError;
+      if (Get.overlayContext != null) {
+        Get.snackbar(
+          'Invalid Date Range',
+          rangeError,
+          snackPosition: SnackPosition.TOP,
+          backgroundColor: const Color(0xFFFEE2E2),
+          colorText: const Color(0xFFB91C1C),
+        );
+      }
+      return;
+    }
+
+    final useCase = _deliveryStatsUseCase;
+    if (useCase == null) return;
+
+    final hasCustomDates = (startDate != null && startDate.trim().isNotEmpty) ||
+        (endDate != null && endDate.trim().isNotEmpty);
+    final effectivePeriod =
+        (period == 'custom' || hasCustomDates) ? 'custom' : period;
+
+    isStatsLoading.value = true;
+    statsError.value = null;
+
+    final result = await useCase(
+      period: effectivePeriod,
+      startDate: startDate,
+      endDate: endDate,
+      includeBreakdown: true,
+    );
+
+    isStatsLoading.value = false;
+
+    result.fold(
+      (failure) {
+        statsError.value = failure.message;
+        if (Get.overlayContext != null) {
+          Get.snackbar(
+            'Stats Unavailable',
+            failure.message,
+            snackPosition: SnackPosition.TOP,
+            backgroundColor: const Color(0xFFFEE2E2),
+            colorText: const Color(0xFFB91C1C),
+          );
+        }
+      },
+      (bundle) {
+        statsError.value = null;
+        selectedStatsPeriod.value = effectivePeriod;
+        customStartDate.value = hasCustomDates ? startDate?.trim() : null;
+        customEndDate.value = hasCustomDates ? endDate?.trim() : null;
+        deliveryStats.value = bundle;
+        if (Get.isRegistered<GetStorage>()) {
+          try {
+            Get.find<GetStorage>().write(
+              AppConstants.deliveryStatsCacheKey,
+              RiderDeliveryStatsBundleModel.fromEntity(bundle).toJson(),
+            );
+          } catch (_) {}
+        }
+      },
+    );
+  }
+
+  /// Clears active custom date range on Dashboard and restores default 7-day stats.
+  Future<void> clearCustomStatsRange() async {
+    customStartDate.value = null;
+    customEndDate.value = null;
+    selectedStatsPeriod.value = 'week';
+    await fetchDeliveryStats(period: 'week');
+  }
+
+  /// Navigates to Orders tab filtered to completed deliveries for the tapped stats bucket.
+  void openOrdersForBucket(DeliveryBucketStatsEntity bucket) {
+    final isCustom = bucket.period == 'custom';
+    final periodKey = bucket.period.isNotEmpty ? bucket.period : 'all';
+    final start = isCustom ? customStartDate.value : null;
+    final end = isCustom ? customEndDate.value : null;
+
+    if (Get.isRegistered<MainLayoutController>()) {
+      Get.find<MainLayoutController>().changeTab(1);
+    }
+    if (Get.isRegistered<OrdersController>()) {
+      Get.find<OrdersController>().applyFilters(
+        status: 'delivered',
+        period: periodKey,
+        startDate: start,
+        endDate: end,
+      );
+    }
   }
 }

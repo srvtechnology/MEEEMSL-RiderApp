@@ -554,17 +554,33 @@ class MockInterceptor extends Interceptor {
               'lastRejectedRequest': null,
               'officialSupportEmail': 'support@meeemsl.com',
             },
-            // Part 3 Section 4.1: Rider Settings & Stats
+            // Part 3 Section 4.1 + Delivery Stats: Rider Settings & Stats
             'stats': {
               'totalEarnings': 640.00,
               'completedDeliveriesCount': 32,
               'activeDeliveriesCount': 1,
-            }
+              'dailyDeliveriesCount': 4,
+              'weeklyDeliveriesCount': 26,
+              'monthlyDeliveriesCount': 34,
+              'deliveryStats': {
+                ...(_buildMockDeliveryStatsPayload()['summary'] as Map<String, dynamic>),
+                'selectedRange': _buildMockDeliveryStatsPayload()['selectedRange'],
+                'dailyBreakdown': _buildMockDeliveryStatsPayload()['dailyBreakdown'],
+              },
+            },
+            'deliveryStats': {
+              ...(_buildMockDeliveryStatsPayload()['summary'] as Map<String, dynamic>),
+              'selectedRange': _buildMockDeliveryStatsPayload()['selectedRange'],
+              'dailyBreakdown': _buildMockDeliveryStatsPayload()['dailyBreakdown'],
+            },
           },
           'stats': {
             'totalEarnings': 640.00,
             'completedDeliveriesCount': 32,
             'activeDeliveriesCount': 1,
+            'dailyDeliveriesCount': 4,
+            'weeklyDeliveriesCount': 26,
+            'monthlyDeliveriesCount': 34,
           }
         },
       ));
@@ -796,8 +812,35 @@ class MockInterceptor extends Interceptor {
       return _resolve(handler, resp);
     }
 
+    if (path.contains(ApiEndpoints.deliveryStats) ||
+        path.endsWith('/delivery-stats')) {
+      final resp = _handleDeliveryStatsEndpoint(options);
+      if ((resp.statusCode ?? 200) >= 400) {
+        return handler.reject(
+          DioException(
+            requestOptions: options,
+            response: resp,
+            type: DioExceptionType.badResponse,
+          ),
+          true,
+        );
+      }
+      return _resolve(handler, resp);
+    }
+
     if (path.contains(ApiEndpoints.revenue) || path.endsWith('/revenue')) {
-      return _resolve(handler, _handleRevenueEndpoint(options));
+      final resp = _handleRevenueEndpoint(options);
+      if ((resp.statusCode ?? 200) >= 400) {
+        return handler.reject(
+          DioException(
+            requestOptions: options,
+            response: resp,
+            type: DioExceptionType.badResponse,
+          ),
+          true,
+        );
+      }
+      return _resolve(handler, resp);
     }
 
     if (path.contains('/mobileapi/partner/payment-change-request') ||
@@ -1016,6 +1059,11 @@ class MockInterceptor extends Interceptor {
     if (path.contains(ApiEndpoints.payoutRequests) ||
         path.endsWith('/payout-requests')) {
       return _handlePayoutRequestsEndpoint(options);
+    }
+
+    if (path.contains(ApiEndpoints.deliveryStats) ||
+        path.endsWith('/delivery-stats')) {
+      return _handleDeliveryStatsEndpoint(options);
     }
 
     if (path.contains(ApiEndpoints.revenue) || path.endsWith('/revenue')) {
@@ -1875,15 +1923,264 @@ class MockInterceptor extends Interceptor {
     }
   }
 
+  static Map<String, dynamic> _buildMockDeliveryStatsPayload({
+    String period = 'week',
+    String? startDateStr,
+    String? endDateStr,
+    bool includeBreakdown = true,
+  }) {
+    final now = DateTime.now();
+    final todayStart = DateTime(now.year, now.month, now.day);
+    final todayEnd = DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
+
+    final daily = {
+      'label': 'Daily (Today)',
+      'period': 'today',
+      'deliveredCount': 4,
+      'inProgressCount': 1,
+      'offeredCount': 0,
+      'cancelledCount': 0,
+      'totalAssignedCount': 5,
+      'earnings': 120.5,
+      'prepaidEarnings': 70.0,
+      'codEarnings': 50.5,
+      'startDate': todayStart.toUtc().toIso8601String(),
+      'endDate': todayEnd.toUtc().toIso8601String(),
+    };
+    final weekly = {
+      'label': 'Weekly (Last 7 Days)',
+      'period': 'week',
+      'deliveredCount': 26,
+      'inProgressCount': 1,
+      'offeredCount': 0,
+      'cancelledCount': 2,
+      'totalAssignedCount': 29,
+      'earnings': 815.0,
+      'prepaidEarnings': 500.0,
+      'codEarnings': 315.0,
+      'startDate': todayStart.subtract(const Duration(days: 6)).toUtc().toIso8601String(),
+      'endDate': todayEnd.toUtc().toIso8601String(),
+    };
+    final mondayOffset = (now.weekday - DateTime.monday) % 7;
+    final thisWeek = {
+      'label': 'This Week (Mon-Today)',
+      'period': 'this_week',
+      'deliveredCount': 11,
+      'inProgressCount': 1,
+      'offeredCount': 0,
+      'cancelledCount': 0,
+      'totalAssignedCount': 12,
+      'earnings': 340.0,
+      'prepaidEarnings': 220.0,
+      'codEarnings': 120.0,
+      'startDate': todayStart.subtract(Duration(days: mondayOffset)).toUtc().toIso8601String(),
+      'endDate': todayEnd.toUtc().toIso8601String(),
+    };
+    final monthly = {
+      'label': 'Monthly (This Month)',
+      'period': 'month',
+      'deliveredCount': 34,
+      'inProgressCount': 1,
+      'offeredCount': 0,
+      'cancelledCount': 2,
+      'totalAssignedCount': 37,
+      'earnings': 1060.0,
+      'prepaidEarnings': 640.0,
+      'codEarnings': 420.0,
+      'startDate': DateTime(now.year, now.month, 1).toUtc().toIso8601String(),
+      'endDate': todayEnd.toUtc().toIso8601String(),
+    };
+    final last30Days = {
+      'label': 'Last 30 Days',
+      'period': 'last_30_days',
+      'deliveredCount': 98,
+      'inProgressCount': 1,
+      'offeredCount': 0,
+      'cancelledCount': 5,
+      'totalAssignedCount': 104,
+      'earnings': 2980.0,
+      'prepaidEarnings': 1800.0,
+      'codEarnings': 1180.0,
+      'startDate': todayStart.subtract(const Duration(days: 29)).toUtc().toIso8601String(),
+      'endDate': todayEnd.toUtc().toIso8601String(),
+    };
+    final allTime = {
+      'label': 'All Time',
+      'period': 'all',
+      'deliveredCount': 240,
+      'inProgressCount': 1,
+      'offeredCount': 0,
+      'cancelledCount': 12,
+      'totalAssignedCount': 253,
+      'earnings': 7450.0,
+      'prepaidEarnings': 4500.0,
+      'codEarnings': 2950.0,
+      'startDate': null,
+      'endDate': null,
+    };
+
+    final isCustom = period == 'custom' ||
+        (startDateStr != null && startDateStr.isNotEmpty) ||
+        (endDateStr != null && endDateStr.isNotEmpty);
+
+    final customBucket = isCustom
+        ? {
+            'label': 'Custom (${startDateStr ?? '...'} to ${endDateStr ?? 'Now'})',
+            'period': 'custom',
+            'deliveredCount': 18,
+            'inProgressCount': 1,
+            'offeredCount': 0,
+            'cancelledCount': 1,
+            'totalAssignedCount': 20,
+            'earnings': 560.0,
+            'prepaidEarnings': 350.0,
+            'codEarnings': 210.0,
+            'startDate': startDateStr,
+            'endDate': endDateStr,
+          }
+        : null;
+
+    Map<String, dynamic> selectedRange;
+    if (isCustom && customBucket != null) {
+      selectedRange = customBucket;
+    } else if (period == 'today' || period == 'daily') {
+      selectedRange = daily;
+    } else if (period == 'this_week') {
+      selectedRange = thisWeek;
+    } else if (period == 'month' || period == 'monthly') {
+      selectedRange = monthly;
+    } else if (period == 'last_30_days') {
+      selectedRange = last30Days;
+    } else if (period == 'all') {
+      selectedRange = allTime;
+    } else {
+      selectedRange = weekly;
+    }
+
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    final breakdown = includeBreakdown
+        ? List.generate(7, (idx) {
+            final d = todayStart.subtract(Duration(days: 6 - idx));
+            final yyyy = d.year.toString().padLeft(4, '0');
+            final mm = d.month.toString().padLeft(2, '0');
+            final dd = d.day.toString().padLeft(2, '0');
+            final delivered = (idx % 3) + 2;
+            return {
+              'date': '$yyyy-$mm-$dd',
+              'label': '${months[d.month - 1]} ${d.day}',
+              'deliveredCount': delivered,
+              'inProgressCount': idx == 6 ? 1 : 0,
+              'offeredCount': 0,
+              'cancelledCount': idx == 2 ? 1 : 0,
+              'earnings': delivered * 32.5,
+            };
+          })
+        : <Map<String, dynamic>>[];
+
+    return {
+      'filters': {
+        'period': isCustom ? 'custom' : period,
+        'startDate': selectedRange['startDate'],
+        'endDate': selectedRange['endDate'],
+        'isCustom': isCustom,
+      },
+      'summary': {
+        'daily': daily,
+        'weekly': weekly,
+        'thisWeek': thisWeek,
+        'monthly': monthly,
+        'last30Days': last30Days,
+        'allTime': allTime,
+        'custom': customBucket,
+      },
+      'selectedRange': selectedRange,
+      'dailyBreakdown': breakdown,
+      'currency': 'NLe',
+      'generatedAt': now.toUtc().toIso8601String(),
+    };
+  }
+
+  static Response _handleDeliveryStatsEndpoint(RequestOptions options) {
+    final period = options.queryParameters['period']?.toString().toLowerCase() ?? 'week';
+    final startDateStr = options.queryParameters['startDate']?.toString();
+    final endDateStr = options.queryParameters['endDate']?.toString();
+    final includeBreakdown =
+        options.queryParameters['includeBreakdown']?.toString().toLowerCase() != 'false';
+
+    if (startDateStr != null &&
+        startDateStr.isNotEmpty &&
+        endDateStr != null &&
+        endDateStr.isNotEmpty) {
+      final s = DateTime.tryParse(startDateStr);
+      final e = DateTime.tryParse(endDateStr);
+      if (s == null || e == null) {
+        return Response(
+          requestOptions: options,
+          statusCode: 400,
+          data: {
+            'success': false,
+            'error': 'Invalid date format. Please use YYYY-MM-DD.',
+          },
+        );
+      }
+      if (s.isAfter(e)) {
+        return Response(
+          requestOptions: options,
+          statusCode: 400,
+          data: {
+            'success': false,
+            'error': 'Invalid date range: startDate cannot be after endDate.',
+          },
+        );
+      }
+    }
+
+    return Response(
+      requestOptions: options,
+      statusCode: 200,
+      data: {
+        'success': true,
+        'data': _buildMockDeliveryStatsPayload(
+          period: period,
+          startDateStr: startDateStr,
+          endDateStr: endDateStr,
+          includeBreakdown: includeBreakdown,
+        ),
+      },
+    );
+  }
+
   static Response _handleRevenueEndpoint(RequestOptions options) {
     final statusFilter = options.queryParameters['status']?.toString().toLowerCase() ?? 'all';
     final periodFilter = options.queryParameters['period']?.toString().toLowerCase() ?? 'all';
+    final startDateStr = options.queryParameters['startDate']?.toString();
+    final endDateStr = options.queryParameters['endDate']?.toString();
     final searchFilter = options.queryParameters['search']?.toString().toLowerCase().trim() ?? '';
 
     final now = DateTime.now();
     final todayStart = DateTime(now.year, now.month, now.day);
-    final weekStart = now.subtract(const Duration(days: 7));
-    final monthStart = now.subtract(const Duration(days: 30));
+    final yesterdayStart = todayStart.subtract(const Duration(days: 1));
+    final weekStart = todayStart.subtract(const Duration(days: 6));
+    final mondayOffset = (now.weekday - DateTime.monday) % 7;
+    final thisWeekStart = todayStart.subtract(Duration(days: mondayOffset));
+    final monthStart = DateTime(now.year, now.month, 1);
+    final last30Start = todayStart.subtract(const Duration(days: 29));
+    final customStart = startDateStr != null && startDateStr.isNotEmpty
+        ? DateTime.tryParse(startDateStr)
+        : null;
+    final customEnd = endDateStr != null && endDateStr.isNotEmpty
+        ? DateTime.tryParse(endDateStr)
+        : null;
+    if (customStart != null && customEnd != null && customStart.isAfter(customEnd)) {
+      return Response(
+        requestOptions: options,
+        statusCode: 400,
+        data: {
+          'success': false,
+          'error': 'Invalid date range: startDate cannot be after endDate.',
+        },
+      );
+    }
 
     final filtered = _mockRevenueDeliveries.where((del) {
       // 1. Status Filter
@@ -1895,8 +2192,21 @@ class MockInterceptor extends Interceptor {
       final date = dateStr != null ? DateTime.tryParse(dateStr.toString()) : null;
       if (date != null) {
         if (periodFilter == 'today' && date.isBefore(todayStart)) return false;
+        if (periodFilter == 'yesterday' &&
+            (date.isBefore(yesterdayStart) || !date.isBefore(todayStart))) {
+          return false;
+        }
         if (periodFilter == 'week' && date.isBefore(weekStart)) return false;
+        if (periodFilter == 'this_week' && date.isBefore(thisWeekStart)) return false;
         if (periodFilter == 'month' && date.isBefore(monthStart)) return false;
+        if (periodFilter == 'last_30_days' && date.isBefore(last30Start)) return false;
+        if (periodFilter == 'custom' || customStart != null || customEnd != null) {
+          if (customStart != null && date.isBefore(customStart)) return false;
+          if (customEnd != null) {
+            final endInclusive = DateTime(customEnd.year, customEnd.month, customEnd.day, 23, 59, 59, 999);
+            if (date.isAfter(endInclusive)) return false;
+          }
+        }
       }
 
       // 3. Search Filter
@@ -1942,6 +2252,15 @@ class MockInterceptor extends Interceptor {
 
     final netBalance = _computeMockNetBalance();
 
+    final statsPayload = _buildMockDeliveryStatsPayload(
+      period: periodFilter,
+      startDateStr: startDateStr,
+      endDateStr: endDateStr,
+    );
+    final isCustom = periodFilter == 'custom' ||
+        (startDateStr != null && startDateStr.isNotEmpty) ||
+        (endDateStr != null && endDateStr.isNotEmpty);
+
     return Response(
       requestOptions: options,
       statusCode: 200,
@@ -1966,9 +2285,17 @@ class MockInterceptor extends Interceptor {
           'riderBankDetails': _mockRiderBankDetails,
           'filters': {
             'status': statusFilter,
-            'period': periodFilter,
+            'period': isCustom ? 'custom' : periodFilter,
+            'startDate': startDateStr,
+            'endDate': endDateStr,
+            'isCustom': isCustom,
             'search': searchFilter,
           },
+          'deliveryStats': {
+            ...(statsPayload['summary'] as Map<String, dynamic>),
+            'selectedRange': statsPayload['selectedRange'],
+          },
+          'dailyBreakdown': statsPayload['dailyBreakdown'],
           'count': filtered.length,
           'deliveries': filtered,
         },

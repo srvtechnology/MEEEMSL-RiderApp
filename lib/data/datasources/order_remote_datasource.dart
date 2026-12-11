@@ -5,9 +5,12 @@ import '../../core/constants/api_endpoints.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/error/exceptions.dart';
 import '../../core/network/dio_client.dart';
+import '../../core/utils/formatters.dart';
 import '../../core/utils/image_compressor.dart';
 import '../../domain/entities/order_entity.dart';
+import '../../domain/entities/rider_delivery_stats_entity.dart';
 import '../models/order_model.dart';
+import '../models/rider_delivery_stats_model.dart';
 
 abstract class OrderRemoteDataSource {
   Future<List<OrderModel>> getActiveOrders();
@@ -23,7 +26,20 @@ abstract class OrderRemoteDataSource {
     List<String>? pickupPhotos,
   });
   Future<OrderModel> cancelTrip(String orderId, String cancellationReason);
-  Future<List<OrderModel>> getOrderHistory({String? statusFilter});
+  Future<List<OrderModel>> getOrderHistory({
+    String? statusFilter,
+    String? period,
+    String? startDate,
+    String? endDate,
+    String? search,
+  });
+  Future<RiderOrdersPageResultEntity> getOrdersWithStats({
+    String? statusFilter,
+    String? period,
+    String? startDate,
+    String? endDate,
+    String? search,
+  });
   Future<OrderModel> getOrderDetails(String orderId);
 }
 
@@ -655,18 +671,65 @@ class OrderRemoteDataSourceImpl implements OrderRemoteDataSource {
     );
   }
 
-  // Section 3.1: GET /mobileapi/rider/orders?tab=all | completed | active
+  // Section 3.1 & Delivery Stats: GET /mobileapi/rider/orders?tab=all|completed|active|offered|cancelled&period=...&startDate=...&endDate=...&search=...
   @override
-  Future<List<OrderModel>> getOrderHistory({String? statusFilter}) async {
+  Future<List<OrderModel>> getOrderHistory({
+    String? statusFilter,
+    String? period,
+    String? startDate,
+    String? endDate,
+    String? search,
+  }) async {
+    final result = await getOrdersWithStats(
+      statusFilter: statusFilter,
+      period: period,
+      startDate: startDate,
+      endDate: endDate,
+      search: search,
+    );
+    return result.orders.whereType<OrderModel>().toList();
+  }
+
+  @override
+  Future<RiderOrdersPageResultEntity> getOrdersWithStats({
+    String? statusFilter,
+    String? period,
+    String? startDate,
+    String? endDate,
+    String? search,
+  }) async {
     final normFilter = (statusFilter ?? 'all').toLowerCase().trim();
     String tabParam;
     if (normFilter == 'delivered' || normFilter == 'completed') {
       tabParam = 'completed';
     } else if (normFilter == 'active') {
       tabParam = 'active';
+    } else if (normFilter == 'cancelled') {
+      tabParam = 'cancelled';
+    } else if (normFilter == 'offered') {
+      tabParam = 'offered';
     } else {
       tabParam = 'all';
     }
+
+    final trimmedStart = startDate?.trim();
+    final trimmedEnd = endDate?.trim();
+    final trimmedSearch = search?.trim();
+    final trimmedPeriod = period?.trim();
+
+    final rangeErr = Formatters.validateDateRange(trimmedStart, trimmedEnd);
+    if (rangeErr != null) {
+      throw ServerException(message: rangeErr, statusCode: 400);
+    }
+
+    final hasCustomDates = (trimmedStart != null && trimmedStart.isNotEmpty) ||
+        (trimmedEnd != null && trimmedEnd.isNotEmpty);
+    final effectivePeriod = hasCustomDates
+        ? 'custom'
+        : (trimmedPeriod != null && trimmedPeriod.isNotEmpty ? trimmedPeriod : null);
+    final hasExtraFilters = hasCustomDates ||
+        (effectivePeriod != null && effectivePeriod != 'all') ||
+        (trimmedSearch != null && trimmedSearch.isNotEmpty);
 
     List<OrderModel> extractOrders(dynamic responseData) {
       if (responseData == null) return [];
@@ -719,25 +782,101 @@ class OrderRemoteDataSourceImpl implements OrderRemoteDataSource {
       return list.where((o) => o.status.name.toLowerCase() == normFilter).toList();
     }
 
-    // Tier 1: Primary fetch: GET /orders?tab=$tabParam
+    RiderOrdersPageResultEntity buildPageResult(
+      List<OrderModel> orders, [
+      dynamic rawResponseData,
+    ]) {
+      RiderOrderCountsModel? counts;
+      DeliveryStatsFiltersModel? filters;
+      RiderDeliveryStatsBundleModel? deliveryStats;
+      List<DailyBreakdownPointModel> dailyBreakdown = const [];
+
+      if (rawResponseData is Map) {
+        final rawMap = Map<String, dynamic>.from(rawResponseData);
+        if (rawMap['counts'] is Map) {
+          counts = RiderOrderCountsModel.fromJson(
+            Map<String, dynamic>.from(rawMap['counts'] as Map),
+          );
+        }
+        final filtersMap = rawMap['filters'] is Map
+            ? Map<String, dynamic>.from(rawMap['filters'] as Map)
+            : null;
+        if (filtersMap != null) {
+          filters = DeliveryStatsFiltersModel.fromJson(filtersMap);
+        }
+        final rawBreakdown = rawMap['dailyBreakdown'] as List?;
+        if (rawBreakdown != null) {
+          dailyBreakdown = rawBreakdown
+              .whereType<Map>()
+              .map((e) => DailyBreakdownPointModel.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+        }
+        if (rawMap['deliveryStats'] is Map) {
+          deliveryStats = RiderDeliveryStatsBundleModel.fromJson(
+            Map<String, dynamic>.from(rawMap['deliveryStats'] as Map),
+            externalDailyBreakdown: rawBreakdown,
+            externalFilters: filtersMap,
+          );
+        }
+      }
+
+      return RiderOrdersPageResultEntity(
+        orders: orders,
+        counts: counts,
+        filters: filters,
+        deliveryStats: deliveryStats,
+        dailyBreakdown: dailyBreakdown,
+      );
+    }
+
+    // Tier 1: Primary fetch: GET /orders?tab=$tabParam...
     try {
+      final queryParams = <String, dynamic>{
+        'tab': tabParam,
+        if (effectivePeriod != null) 'period': effectivePeriod,
+        if (trimmedStart != null && trimmedStart.isNotEmpty) 'startDate': trimmedStart,
+        if (trimmedEnd != null && trimmedEnd.isNotEmpty) 'endDate': trimmedEnd,
+        if (trimmedSearch != null && trimmedSearch.isNotEmpty) 'search': trimmedSearch,
+      };
       final response = await _dioClient.dio.get(
         ApiEndpoints.orders,
-        queryParameters: {'tab': tabParam},
+        queryParameters: queryParams,
       );
-      debugPrint('[OrderRemoteDataSource] getOrderHistory tab=$tabParam statusCode: ${response.statusCode}');
+      debugPrint('[OrderRemoteDataSource] getOrderHistory tab=$tabParam period=$effectivePeriod statusCode: ${response.statusCode}');
       if (response.statusCode == 200 && response.data != null) {
         final orders = extractOrders(response.data);
+        if (hasExtraFilters) {
+          // When period/date/search filters are active, trust the authoritative server response
+          // even when empty (do NOT overwrite unfiltered cache or fall back to lifetime orders).
+          return buildPageResult(filterResult(orders), response.data);
+        }
         if (orders.isNotEmpty) {
           _orderHistory
             ..clear()
             ..addAll(orders);
           _saveOrderHistoryToLocal(orders);
-          return filterResult(orders);
+          return buildPageResult(filterResult(orders), response.data);
+        }
+        if (tabParam == 'completed' || tabParam == 'cancelled' || tabParam == 'offered') {
+          return buildPageResult(const [], response.data);
         }
       }
-    } catch (e) {
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 400) {
+        final respData = e.response?.data is Map ? e.response!.data as Map : const {};
+        throw ServerException(
+          message: respData['error']?.toString() ?? 'Invalid order filter parameters',
+          statusCode: 400,
+        );
+      }
       debugPrint('[OrderRemoteDataSource] getOrderHistory tab=$tabParam error: $e');
+    } catch (e) {
+      if (e is ServerException) rethrow;
+      debugPrint('[OrderRemoteDataSource] getOrderHistory tab=$tabParam error: $e');
+    }
+
+    if (hasExtraFilters) {
+      return const RiderOrdersPageResultEntity(orders: []);
     }
 
     // Tier 2: If tab=all returned empty or was requested, try querying tab=completed and tab=active and combine
@@ -773,7 +912,7 @@ class OrderRemoteDataSourceImpl implements OrderRemoteDataSource {
             ..clear()
             ..addAll(combined);
           _saveOrderHistoryToLocal(combined);
-          return filterResult(combined);
+          return buildPageResult(filterResult(combined));
         }
       } catch (e) {
         debugPrint('[OrderRemoteDataSource] getOrderHistory completed+active fallback error: $e');
@@ -791,7 +930,7 @@ class OrderRemoteDataSourceImpl implements OrderRemoteDataSource {
             ..clear()
             ..addAll(revOrders);
           _saveOrderHistoryToLocal(revOrders);
-          return filterResult(revOrders);
+          return buildPageResult(filterResult(revOrders));
         }
       }
     } catch (e) {
@@ -804,24 +943,24 @@ class OrderRemoteDataSourceImpl implements OrderRemoteDataSource {
       _orderHistory
         ..clear()
         ..addAll(cachedHistory);
-      return filterResult(cachedHistory);
+      return buildPageResult(filterResult(cachedHistory));
     }
 
     // Tier 5: In-memory session cache fallback
     if (_orderHistory.isNotEmpty) {
-      return filterResult(_orderHistory);
+      return buildPageResult(filterResult(_orderHistory));
     }
 
     // Tier 6: If an active order is present in local cache or memory, make sure it's returned for 'all' or 'active'
     final localActive = _loadActiveOrderFromLocal();
     if (localActive != null) {
-      return filterResult([localActive]);
+      return buildPageResult(filterResult([localActive]));
     }
     if (_activeOrders.isNotEmpty) {
-      return filterResult(_activeOrders);
+      return buildPageResult(filterResult(_activeOrders));
     }
 
-    return [];
+    return const RiderOrdersPageResultEntity(orders: []);
   }
 
   // Section 3.2: GET /mobileapi/rider/orders/:id

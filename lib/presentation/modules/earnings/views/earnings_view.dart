@@ -4,6 +4,7 @@ import '../../../../core/constants/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/text_styles.dart';
 import '../../../../domain/entities/rider_revenue_entity.dart';
+import '../../../widgets/delivery_stats_widgets.dart';
 import '../controllers/earnings_controller.dart';
 import '../widgets/balance_ledger_list.dart';
 import '../widgets/payout_requests_list.dart';
@@ -439,7 +440,18 @@ class EarningsView extends GetView<EarningsController> {
         const SizedBox(height: 12),
         _buildStatusTabs(summary, surfaceVariant, textPrimary, borderColor),
         const SizedBox(height: 10),
-        _buildPeriodFilterChips(isDark, textPrimary, borderColor),
+        _buildPeriodFilterChips(context, isDark, textPrimary, borderColor),
+        if (controller.dailyBreakdown.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          DailyBreakdownChartCard(
+            breakdown: controller.dailyBreakdown,
+            selectedRange: controller.deliveryStats.value?.selectedRange,
+            currency: summary.currency,
+            title: controller.selectedPeriod.value == 'custom'
+                ? 'Custom Range Daily Breakdown'
+                : 'Delivery & Revenue Breakdown',
+          ),
+        ],
         const SizedBox(height: 14),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -663,45 +675,19 @@ class EarningsView extends GetView<EarningsController> {
     );
   }
 
-  Widget _buildPeriodFilterChips(bool isDark, Color textPrimary, Color borderColor) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          _buildPeriodChip(AppStrings.allTime, 'all', isDark, textPrimary, borderColor),
-          const SizedBox(width: 8),
-          _buildPeriodChip(AppStrings.today, 'today', isDark, textPrimary, borderColor),
-          const SizedBox(width: 8),
-          _buildPeriodChip(AppStrings.thisWeek, 'week', isDark, textPrimary, borderColor),
-          const SizedBox(width: 8),
-          _buildPeriodChip(AppStrings.thisMonth, 'month', isDark, textPrimary, borderColor),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPeriodChip(
-    String label,
-    String periodKey,
+  Widget _buildPeriodFilterChips(
+    BuildContext context,
     bool isDark,
     Color textPrimary,
     Color borderColor,
   ) {
-    final isSelected = controller.selectedPeriod.value == periodKey;
-    return FilterChip(
-      label: Text(label),
-      labelStyle: TextStyle(
-        fontSize: 12,
-        fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-        color: isSelected ? Colors.white : textPrimary,
-      ),
-      selected: isSelected,
-      selectedColor: AppColors.primary,
-      backgroundColor: isDark ? AppColors.darkSurfaceVariant : AppColors.lightSurfaceVariant,
-      checkmarkColor: Colors.white,
-      side: BorderSide(color: isSelected ? AppColors.primary : borderColor),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      onSelected: (_) => controller.setPeriodFilter(periodKey),
+    return DeliveryPeriodFilterBar(
+      selectedPeriod: controller.selectedPeriod.value,
+      customStartDate: controller.customStartDate.value,
+      customEndDate: controller.customEndDate.value,
+      onPeriodSelected: controller.setPeriodFilter,
+      onCustomRangeSelected: controller.setCustomDateRange,
+      onClearCustomRange: controller.clearCustomDateRange,
     );
   }
 }

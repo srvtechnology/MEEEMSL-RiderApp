@@ -17,6 +17,7 @@ class AppConstants {
   static const String activeOrderKey = 'rider_active_order_cache';
   static const String orderHistoryKey = 'rider_order_history_cache';
   static const String dashboardSummaryCacheKey = 'rider_dashboard_summary_cache';
+  static const String deliveryStatsCacheKey = 'rider_delivery_stats_cache';
   static const String revenueCacheKey = 'rider_revenue_cache';
   static const String balanceLedgerCacheKey = 'rider_balance_ledger_cache';
   static const String payoutStatusCacheKey = 'rider_payout_status_cache';

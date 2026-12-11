@@ -3,6 +3,7 @@ import 'user_entity.dart';
 import 'rider_entity.dart';
 import 'registered_device_entity.dart';
 import 'payment_lock_entity.dart';
+import 'rider_delivery_stats_entity.dart';
 
 class NotificationsSettingsEntity extends Equatable {
   final bool orderAlerts;
@@ -93,27 +94,51 @@ class RiderStatsEntity extends Equatable {
   final double totalEarnings;
   final int completedDeliveriesCount;
   final int activeDeliveriesCount;
+  final int dailyDeliveriesCount;
+  final int weeklyDeliveriesCount;
+  final int monthlyDeliveriesCount;
+  final RiderDeliveryStatsBundleEntity? deliveryStats;
 
   const RiderStatsEntity({
     this.totalEarnings = 0.0,
     this.completedDeliveriesCount = 0,
     this.activeDeliveriesCount = 0,
+    this.dailyDeliveriesCount = 0,
+    this.weeklyDeliveriesCount = 0,
+    this.monthlyDeliveriesCount = 0,
+    this.deliveryStats,
   });
 
   RiderStatsEntity copyWith({
     double? totalEarnings,
     int? completedDeliveriesCount,
     int? activeDeliveriesCount,
+    int? dailyDeliveriesCount,
+    int? weeklyDeliveriesCount,
+    int? monthlyDeliveriesCount,
+    RiderDeliveryStatsBundleEntity? deliveryStats,
   }) {
     return RiderStatsEntity(
       totalEarnings: totalEarnings ?? this.totalEarnings,
       completedDeliveriesCount: completedDeliveriesCount ?? this.completedDeliveriesCount,
       activeDeliveriesCount: activeDeliveriesCount ?? this.activeDeliveriesCount,
+      dailyDeliveriesCount: dailyDeliveriesCount ?? this.dailyDeliveriesCount,
+      weeklyDeliveriesCount: weeklyDeliveriesCount ?? this.weeklyDeliveriesCount,
+      monthlyDeliveriesCount: monthlyDeliveriesCount ?? this.monthlyDeliveriesCount,
+      deliveryStats: deliveryStats ?? this.deliveryStats,
     );
   }
 
   @override
-  List<Object?> get props => [totalEarnings, completedDeliveriesCount, activeDeliveriesCount];
+  List<Object?> get props => [
+        totalEarnings,
+        completedDeliveriesCount,
+        activeDeliveriesCount,
+        dailyDeliveriesCount,
+        weeklyDeliveriesCount,
+        monthlyDeliveriesCount,
+        deliveryStats,
+      ];
 }
 
 /// Conforms to MEEEM Delivery Network — Rider Mobile App API Doc (Part 1 & Part 3)
@@ -127,6 +152,7 @@ class RiderSettingsEntity extends Equatable {
   final NavigationSettingsEntity navigation;
   final AppPreferencesSettingsEntity appPreferences;
   final RiderStatsEntity? stats;
+  final RiderDeliveryStatsBundleEntity? deliveryStats;
   final PaymentLockEntity? paymentLock;
 
   const RiderSettingsEntity({
@@ -137,6 +163,7 @@ class RiderSettingsEntity extends Equatable {
     this.navigation = const NavigationSettingsEntity(),
     this.appPreferences = const AppPreferencesSettingsEntity(),
     this.stats,
+    this.deliveryStats,
     this.paymentLock,
   });
 
@@ -148,6 +175,7 @@ class RiderSettingsEntity extends Equatable {
     NavigationSettingsEntity? navigation,
     AppPreferencesSettingsEntity? appPreferences,
     RiderStatsEntity? stats,
+    RiderDeliveryStatsBundleEntity? deliveryStats,
     PaymentLockEntity? paymentLock,
   }) {
     return RiderSettingsEntity(
@@ -158,6 +186,7 @@ class RiderSettingsEntity extends Equatable {
       navigation: navigation ?? this.navigation,
       appPreferences: appPreferences ?? this.appPreferences,
       stats: stats ?? this.stats,
+      deliveryStats: deliveryStats ?? this.deliveryStats,
       paymentLock: paymentLock ?? this.paymentLock,
     );
   }
@@ -171,6 +200,7 @@ class RiderSettingsEntity extends Equatable {
         navigation,
         appPreferences,
         stats,
+        deliveryStats,
         paymentLock,
       ];
 }

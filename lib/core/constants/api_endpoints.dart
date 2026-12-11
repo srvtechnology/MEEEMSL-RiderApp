@@ -48,6 +48,9 @@ class ApiEndpoints {
   static const String balanceTransactions = '/balance-transactions';
   static const String payoutRequests = '/payout-requests';
 
+  // Daily, Weekly, Monthly & Custom Date Range Delivery Stats
+  static const String deliveryStats = '/delivery-stats';
+
   /// Whitelist of endpoints strictly specified in MOBILE_RIDER_APP_API_DOC (Part 1)
   static const Set<String> part1Endpoints = {
     // Part 2: 1.2 Telemetry Fallback (also in Part 1)
@@ -180,12 +183,19 @@ class ApiEndpoints {
     return cleanPath == emailOtpSend || cleanPath == emailOtpVerify;
   }
 
-  /// Returns true if [path] is documented in Part 1, Part 2, Part 6, Part 8, Email OTP, Legal, Partner, or v1 Notifications endpoints.
+  /// Returns true if [path] is documented in the Delivery Stats API (/delivery-stats)
+  static bool isDeliveryStatsEndpoint(String path) {
+    final cleanPath = normalizePath(path);
+    return cleanPath == deliveryStats;
+  }
+
+  /// Returns true if [path] is documented in Part 1, Part 2, Part 6, Part 8, Delivery Stats, Email OTP, Legal, Partner, or v1 Notifications endpoints.
   static bool isDocumentedEndpoint(String path) {
     return isPart1Endpoint(path) ||
         isPart2Endpoint(path) ||
         isPart6Endpoint(path) ||
         isPart8Endpoint(path) ||
+        isDeliveryStatsEndpoint(path) ||
         isEmailOtpEndpoint(path) ||
         isLegalEndpoint(path) ||
         isPartnerEndpoint(path) ||

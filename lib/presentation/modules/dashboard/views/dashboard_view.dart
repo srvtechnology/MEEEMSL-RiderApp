@@ -11,6 +11,7 @@ import '../widgets/active_delivery_card.dart';
 import '../widgets/incoming_offer_card.dart';
 import '../widgets/telemetry_radar_card.dart';
 import '../../../routes/app_routes.dart';
+import '../../../widgets/delivery_stats_widgets.dart';
 import '../../main_layout/controllers/main_layout_controller.dart';
 import '../../../../domain/entities/order_entity.dart';
 
@@ -45,6 +46,11 @@ class DashboardView extends GetView<DashboardController> {
               //    - Case B: Active Delivery Mission Cockpit (Sections 3 & 5)
               //    - Case C: Auto-Dispatch Radar Mode (Section 1 & 7.4)
               _buildDynamicCenterStage(context),
+              const SizedBox(height: 16),
+
+              // 4. Daily, Weekly, Monthly & Custom Delivery Performance + Breakdown Chart
+              _buildDeliveryStatsSection(context),
+              const SizedBox(height: 20),
             ],
           ),
         ),
@@ -373,51 +379,66 @@ class DashboardView extends GetView<DashboardController> {
   Widget _buildAccountStatusStrip(BuildContext context) {
     return Obx(() {
       return CustomCard(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Row(
-              children: [
-                const Icon(Icons.verified_user_rounded,
-                    color: AppColors.primary, size: 20),
-                const SizedBox(width: 8),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      AppStrings.accountStatus,
-                      style: AppTextStyles.labelSmall(),
+            Expanded(
+              child: Row(
+                children: [
+                  const Icon(Icons.verified_user_rounded,
+                      color: AppColors.primary, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          AppStrings.accountStatus,
+                          style: AppTextStyles.labelSmall(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          controller.approvalStatus.value,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13,
+                            color: AppColors.textPrimaryLight,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
                     ),
-                    Text(
-                      controller.approvalStatus.value,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 13,
-                        color: AppColors.textPrimaryLight,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            const StatusBadge(text: 'APPROVED', type: BadgeType.success),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  AppStrings.totalDeliveries,
-                  style: AppTextStyles.labelSmall(),
-                ),
-                Text(
-                  '${controller.totalDeliveries.value} Trips',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 13,
-                    color: AppColors.primary,
                   ),
-                ),
-              ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            const StatusBadge(text: 'APPROVED', type: BadgeType.success),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    AppStrings.totalDeliveries,
+                    style: AppTextStyles.labelSmall(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    '${controller.totalDeliveries.value} Trips',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13,
+                      color: AppColors.primary,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -484,6 +505,51 @@ class DashboardView extends GetView<DashboardController> {
             ),
           ],
         ),
+      );
+    });
+  }
+
+  Widget _buildDeliveryStatsSection(BuildContext context) {
+    return Obx(() {
+      final stats = controller.effectiveDeliveryStats;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          DeliveryStatsSummaryGrid(
+            stats: stats,
+            currency: stats.currency,
+            isLoading: controller.isStatsLoading.value,
+            onCardTap: (bucket) => controller.openOrdersForBucket(bucket),
+            onPickCustomRange: () async {
+              final picked = await pickDeliveryDateRange(
+                context,
+                initialStartDate: controller.customStartDate.value,
+                initialEndDate: controller.customEndDate.value,
+              );
+              if (picked != null) {
+                await controller.fetchDeliveryStats(
+                  period: 'custom',
+                  startDate: picked.startDate,
+                  endDate: picked.endDate,
+                );
+              }
+            },
+            onClearCustomRange: stats.custom != null
+                ? () => controller.clearCustomStatsRange()
+                : null,
+          ),
+          if (stats.dailyBreakdown.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            DailyBreakdownChartCard(
+              breakdown: stats.dailyBreakdown,
+              selectedRange: stats.selectedRange,
+              currency: stats.currency,
+              title: stats.custom != null
+                  ? 'Custom Range Breakdown'
+                  : '7-Day Daily Breakdown',
+            ),
+          ],
+        ],
       );
     });
   }

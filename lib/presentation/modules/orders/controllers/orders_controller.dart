@@ -1,14 +1,18 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/constants/app_constants.dart';
+import '../../../../core/utils/formatters.dart';
 import '../../../../data/models/order_model.dart';
 import '../../../../domain/entities/order_entity.dart';
+import '../../../../domain/entities/rider_delivery_stats_entity.dart';
 import '../../../../domain/usecases/orders/get_active_orders_usecase.dart';
 import '../../../../domain/usecases/orders/update_order_status_usecase.dart';
 import '../../../../domain/usecases/orders/cancel_trip_usecase.dart';
 import '../../../../domain/usecases/orders/get_order_history_usecase.dart';
+import '../../../../domain/usecases/orders/get_orders_with_stats_usecase.dart';
 import '../../../../domain/usecases/orders/get_order_details_usecase.dart';
 import '../../../../core/services/location_service.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
@@ -24,6 +28,7 @@ class OrdersController extends GetxController {
   final UpdateOrderStatusUseCase updateOrderStatusUseCase;
   final CancelTripUseCase? cancelTripUseCase;
   final GetOrderHistoryUseCase getOrderHistoryUseCase;
+  final GetOrdersWithStatsUseCase? getOrdersWithStatsUseCase;
   final GetOrderDetailsUseCase getOrderDetailsUseCase;
 
   OrdersController({
@@ -31,8 +36,15 @@ class OrdersController extends GetxController {
     required this.updateOrderStatusUseCase,
     this.cancelTripUseCase,
     required this.getOrderHistoryUseCase,
+    this.getOrdersWithStatsUseCase,
     required this.getOrderDetailsUseCase,
   });
+
+  GetOrdersWithStatsUseCase? get _ordersWithStatsUseCase =>
+      getOrdersWithStatsUseCase ??
+      (Get.isRegistered<GetOrdersWithStatsUseCase>()
+          ? Get.find<GetOrdersWithStatsUseCase>()
+          : null);
 
   // State Observables
   final isLoading = false.obs;
@@ -41,6 +53,25 @@ class OrdersController extends GetxController {
   final orderHistory = <OrderEntity>[].obs;
   final selectedOrder = Rxn<OrderEntity>();
   final historyFilter = 'all'.obs;
+  final selectedPeriod = 'all'.obs;
+  final customStartDate = RxnString();
+  final customEndDate = RxnString();
+  final searchQuery = ''.obs;
+  final orderCounts = Rxn<RiderOrderCountsEntity>();
+  final deliveryStats = Rxn<RiderDeliveryStatsBundleEntity>();
+  final dailyBreakdown = <DailyBreakdownPointEntity>[].obs;
+  final ordersError = RxnString();
+
+  final searchController = TextEditingController();
+  Timer? _searchDebounce;
+  int _historyRequestSeq = 0;
+
+  @override
+  void onClose() {
+    _searchDebounce?.cancel();
+    searchController.dispose();
+    super.onClose();
+  }
 
   @override
   void onInit() {
@@ -176,59 +207,236 @@ class OrdersController extends GetxController {
   }
 
   Future<void> _loadHistory() async {
+    final rangeErr = Formatters.validateDateRange(
+      customStartDate.value,
+      customEndDate.value,
+    );
+    if (rangeErr != null) {
+      ordersError.value = rangeErr;
+      if (Get.overlayContext != null) {
+        Get.snackbar(
+          'Invalid Date Range',
+          rangeErr,
+          snackPosition: SnackPosition.TOP,
+          backgroundColor: const Color(0xFFFEE2E2),
+          colorText: const Color(0xFFB91C1C),
+        );
+      }
+      return;
+    }
+
+    ordersError.value = null;
+    final seq = ++_historyRequestSeq;
     final filterVal = historyFilter.value;
-    final result = await getOrderHistoryUseCase(
-      statusFilter: (filterVal == 'all' || filterVal.isEmpty) ? null : filterVal,
-    );
-    result.fold(
-      (failure) {
-        debugPrint('[OrdersController] _loadHistory failure: ${failure.message}');
-      },
-      (orders) {
-        final combined = <OrderEntity>[];
-        final seenKeys = <String>{};
+    final statusParam = (filterVal == 'all' || filterVal.isEmpty) ? null : filterVal;
+    final hasCustomDates = (customStartDate.value?.isNotEmpty ?? false) ||
+        (customEndDate.value?.isNotEmpty ?? false);
+    final periodParam = hasCustomDates
+        ? 'custom'
+        : (selectedPeriod.value == 'all' ? null : selectedPeriod.value);
+    final startParam = hasCustomDates ? customStartDate.value : null;
+    final endParam = hasCustomDates ? customEndDate.value : null;
+    final searchParam = searchQuery.value.trim().isEmpty ? null : searchQuery.value.trim();
+    final hasExtraFilters = periodParam != null || startParam != null || endParam != null || searchParam != null;
 
-        void addUnique(List<OrderEntity> list) {
-          for (final o in list) {
-            final key = o.id.isNotEmpty ? o.id : (o.assignmentId ?? o.orderNumber);
-            if (!seenKeys.contains(key)) {
-              seenKeys.add(key);
-              combined.add(o);
-            }
+    List<OrderEntity>? fetchedOrders;
+    final statsUseCase = _ordersWithStatsUseCase;
+    if (statsUseCase != null) {
+      final result = await statsUseCase(
+        statusFilter: statusParam,
+        period: periodParam,
+        startDate: startParam,
+        endDate: endParam,
+        search: searchParam,
+      );
+      result.fold(
+        (failure) {
+          ordersError.value = failure.message;
+          debugPrint('[OrdersController] _loadHistory failure: ${failure.message}');
+        },
+        (page) {
+          if (page.counts != null) orderCounts.value = page.counts;
+          if (page.deliveryStats != null) deliveryStats.value = page.deliveryStats;
+          if (page.dailyBreakdown.isNotEmpty) {
+            dailyBreakdown.assignAll(page.dailyBreakdown);
+          } else if (page.deliveryStats?.dailyBreakdown.isNotEmpty == true) {
+            dailyBreakdown.assignAll(page.deliveryStats!.dailyBreakdown);
           }
-        }
+          fetchedOrders = page.orders;
+        },
+      );
+    } else {
+      final result = await getOrderHistoryUseCase(
+        statusFilter: statusParam,
+        period: periodParam,
+        startDate: startParam,
+        endDate: endParam,
+        search: searchParam,
+      );
+      result.fold(
+        (failure) {
+          ordersError.value = failure.message;
+          debugPrint('[OrdersController] _loadHistory failure: ${failure.message}');
+        },
+        (orders) {
+          fetchedOrders = orders;
+        },
+      );
+    }
 
-        // Under 'all' or 'active', ensure any active order in memory/storage is visible at top
-        if (historyFilter.value == 'all' || historyFilter.value == 'active') {
-          addUnique(activeOrders);
-          if (selectedOrder.value != null &&
-              selectedOrder.value!.status != OrderStatus.delivered &&
-              selectedOrder.value!.status != OrderStatus.cancelled) {
-            addUnique([selectedOrder.value!]);
-          }
-        }
+    final orders = fetchedOrders;
+    if (orders == null || seq != _historyRequestSeq) return;
 
-        addUnique(orders);
+    final combined = <OrderEntity>[];
+    final seenKeys = <String>{};
 
-        final filter = historyFilter.value.toLowerCase().trim();
-        if (filter == 'all' || filter.isEmpty) {
-          orderHistory.assignAll(combined);
-        } else if (filter == 'delivered' || filter == 'completed') {
-          orderHistory.assignAll(combined.where((o) => o.status == OrderStatus.delivered).toList());
-        } else if (filter == 'cancelled') {
-          orderHistory.assignAll(combined.where((o) => o.status == OrderStatus.cancelled).toList());
-        } else if (filter == 'active') {
-          orderHistory.assignAll(combined.where((o) =>
-              o.status != OrderStatus.delivered && o.status != OrderStatus.cancelled).toList());
-        } else {
-          orderHistory.assignAll(combined.where((o) => o.status.name.toLowerCase() == filter).toList());
+    void addUnique(List<OrderEntity> list) {
+      for (final o in list) {
+        final key = o.id.isNotEmpty ? o.id : (o.assignmentId ?? o.orderNumber);
+        if (!seenKeys.contains(key)) {
+          seenKeys.add(key);
+          combined.add(o);
         }
-      },
-    );
+      }
+    }
+
+    // Under unfiltered 'all' or 'active', ensure any active order in memory/storage is visible at top
+    if (!hasExtraFilters &&
+        (historyFilter.value == 'all' || historyFilter.value == 'active')) {
+      addUnique(activeOrders);
+      if (selectedOrder.value != null &&
+          selectedOrder.value!.status != OrderStatus.delivered &&
+          selectedOrder.value!.status != OrderStatus.cancelled) {
+        addUnique([selectedOrder.value!]);
+      }
+    }
+
+    addUnique(orders);
+
+    final filter = historyFilter.value.toLowerCase().trim();
+    if (filter == 'all' || filter.isEmpty) {
+      orderHistory.assignAll(combined);
+    } else if (filter == 'delivered' || filter == 'completed') {
+      orderHistory.assignAll(combined.where((o) => o.status == OrderStatus.delivered).toList());
+    } else if (filter == 'cancelled') {
+      orderHistory.assignAll(combined.where((o) => o.status == OrderStatus.cancelled).toList());
+    } else if (filter == 'active') {
+      orderHistory.assignAll(combined.where((o) =>
+          o.status != OrderStatus.delivered && o.status != OrderStatus.cancelled).toList());
+    } else {
+      orderHistory.assignAll(combined.where((o) => o.status.name.toLowerCase() == filter).toList());
+    }
   }
 
   void filterHistory(String filter) {
     historyFilter.value = filter;
+    _loadHistory();
+  }
+
+  void setPeriodFilter(String period) {
+    if (selectedPeriod.value == period &&
+        customStartDate.value == null &&
+        customEndDate.value == null) {
+      return;
+    }
+    selectedPeriod.value = period;
+    customStartDate.value = null;
+    customEndDate.value = null;
+    _loadHistory();
+  }
+
+  void setCustomDateRange(String startDate, String endDate) {
+    final rangeErr = Formatters.validateDateRange(startDate, endDate);
+    if (rangeErr != null) {
+      ordersError.value = rangeErr;
+      if (Get.overlayContext != null) {
+        Get.snackbar(
+          'Invalid Date Range',
+          rangeErr,
+          snackPosition: SnackPosition.TOP,
+          backgroundColor: const Color(0xFFFEE2E2),
+          colorText: const Color(0xFFB91C1C),
+        );
+      }
+      return;
+    }
+    selectedPeriod.value = 'custom';
+    customStartDate.value = startDate.trim();
+    customEndDate.value = endDate.trim();
+    _loadHistory();
+  }
+
+  void clearCustomDateRange() {
+    selectedPeriod.value = 'all';
+    customStartDate.value = null;
+    customEndDate.value = null;
+    _loadHistory();
+  }
+
+  void onSearchChanged(String query) {
+    _searchDebounce?.cancel();
+    searchQuery.value = query;
+    _searchDebounce = Timer(const Duration(milliseconds: 350), () {
+      _loadHistory();
+    });
+  }
+
+  void setSearchQuery(String query) {
+    _searchDebounce?.cancel();
+    if (searchQuery.value == query) return;
+    searchQuery.value = query;
+    _loadHistory();
+  }
+
+  void clearSearch() {
+    _searchDebounce?.cancel();
+    searchController.clear();
+    if (searchQuery.value.isNotEmpty) {
+      searchQuery.value = '';
+      _loadHistory();
+    }
+  }
+
+  /// Programmatically applies status/period/date filters (e.g. when tapping a Dashboard KPI card).
+  Future<void> applyFilters({
+    String? status,
+    String? period,
+    String? startDate,
+    String? endDate,
+    String? search,
+  }) async {
+    if (status != null) {
+      historyFilter.value = status;
+    }
+    final hasCustom = (startDate != null && startDate.isNotEmpty) ||
+        (endDate != null && endDate.isNotEmpty) ||
+        period == 'custom';
+    if (hasCustom) {
+      selectedPeriod.value = 'custom';
+      customStartDate.value = startDate;
+      customEndDate.value = endDate;
+    } else if (period != null) {
+      selectedPeriod.value = period;
+      customStartDate.value = null;
+      customEndDate.value = null;
+    }
+    if (search != null) {
+      searchQuery.value = search;
+      searchController.text = search;
+    }
+    isLoading.value = true;
+    await _loadHistory();
+    isLoading.value = false;
+  }
+
+  void resetAllFilters() {
+    _searchDebounce?.cancel();
+    historyFilter.value = 'all';
+    selectedPeriod.value = 'all';
+    customStartDate.value = null;
+    customEndDate.value = null;
+    searchQuery.value = '';
+    searchController.clear();
     _loadHistory();
   }
 

@@ -2,8 +2,10 @@ import 'package:dio/dio.dart';
 import '../../core/constants/api_endpoints.dart';
 import '../../core/error/exceptions.dart';
 import '../../core/network/dio_client.dart';
+import '../../core/utils/formatters.dart';
 import '../../domain/entities/earnings_entity.dart';
 import '../models/earnings_model.dart';
+import '../models/rider_delivery_stats_model.dart';
 import '../models/rider_ledger_model.dart';
 import '../models/rider_revenue_model.dart';
 import '../models/transaction_model.dart';
@@ -14,7 +16,15 @@ abstract class EarningsRemoteDataSource {
   Future<RiderRevenueDataModel> getRiderRevenue({
     String status = 'all',
     String period = 'all',
+    String? startDate,
+    String? endDate,
     String search = '',
+  });
+  Future<RiderDeliveryStatsBundleModel> getDeliveryStats({
+    String period = 'week',
+    String? startDate,
+    String? endDate,
+    bool includeBreakdown = true,
   });
   Future<RiderBalanceLedgerModel> getBalanceTransactions();
   Future<RiderPayoutStatusModel> getPayoutRequests();
@@ -175,12 +185,30 @@ class EarningsRemoteDataSourceImpl implements EarningsRemoteDataSource {
   Future<RiderRevenueDataModel> getRiderRevenue({
     String status = 'all',
     String period = 'all',
+    String? startDate,
+    String? endDate,
     String search = '',
   }) async {
+    final trimmedStart = startDate?.trim();
+    final trimmedEnd = endDate?.trim();
+    final rangeErr = Formatters.validateDateRange(trimmedStart, trimmedEnd);
+    if (rangeErr != null) {
+      throw ServerException(message: rangeErr, statusCode: 400);
+    }
+
     try {
+      final hasCustomDates = (trimmedStart != null && trimmedStart.isNotEmpty) ||
+          (trimmedEnd != null && trimmedEnd.isNotEmpty);
+      final effectivePeriod =
+          (period == 'custom' || hasCustomDates) ? 'custom' : period;
+
       final queryParams = <String, dynamic>{
         'status': status,
-        'period': period,
+        'period': effectivePeriod,
+        if (trimmedStart != null && trimmedStart.isNotEmpty)
+          'startDate': trimmedStart,
+        if (trimmedEnd != null && trimmedEnd.isNotEmpty)
+          'endDate': trimmedEnd,
         if (search.trim().isNotEmpty) 'search': search.trim(),
       };
 
@@ -198,6 +226,64 @@ class EarningsRemoteDataSourceImpl implements EarningsRemoteDataSource {
       throw const ServerException(message: 'Invalid response from revenue API');
     } on DioException catch (e) {
       _rethrowDioError(e, 'Failed to load revenue');
+    } catch (e) {
+      if (e is ServerException || e is RateLimitException) rethrow;
+      throw ServerException(message: e.toString());
+    }
+  }
+
+  @override
+  Future<RiderDeliveryStatsBundleModel> getDeliveryStats({
+    String period = 'week',
+    String? startDate,
+    String? endDate,
+    bool includeBreakdown = true,
+  }) async {
+    final trimmedStart = startDate?.trim();
+    final trimmedEnd = endDate?.trim();
+    final rangeErr = Formatters.validateDateRange(trimmedStart, trimmedEnd);
+    if (rangeErr != null) {
+      throw ServerException(message: rangeErr, statusCode: 400);
+    }
+
+    try {
+      final hasCustomDates = (trimmedStart != null && trimmedStart.isNotEmpty) ||
+          (trimmedEnd != null && trimmedEnd.isNotEmpty);
+      final effectivePeriod =
+          (period == 'custom' || hasCustomDates) ? 'custom' : period;
+
+      final queryParams = <String, dynamic>{
+        'period': effectivePeriod,
+        'includeBreakdown': includeBreakdown.toString(),
+        if (trimmedStart != null && trimmedStart.isNotEmpty)
+          'startDate': trimmedStart,
+        if (trimmedEnd != null && trimmedEnd.isNotEmpty)
+          'endDate': trimmedEnd,
+      };
+
+      final response = await _dioClient.dio.get(
+        ApiEndpoints.deliveryStats,
+        queryParameters: queryParams,
+      );
+
+      if (response.statusCode == 200 && response.data != null) {
+        if (response.data is Map && response.data['success'] == false) {
+          throw ServerException(
+            message: response.data['error']?.toString() ??
+                'Failed to fetch delivery stats',
+            statusCode: response.statusCode,
+          );
+        }
+        final payload = _extractMapPayload(response.data);
+        if (payload != null) {
+          return RiderDeliveryStatsBundleModel.fromJson(payload);
+        }
+      }
+      throw const ServerException(
+        message: 'Invalid response from delivery stats API',
+      );
+    } on DioException catch (e) {
+      _rethrowDioError(e, 'Failed to fetch delivery stats');
     } catch (e) {
       if (e is ServerException || e is RateLimitException) rethrow;
       throw ServerException(message: e.toString());

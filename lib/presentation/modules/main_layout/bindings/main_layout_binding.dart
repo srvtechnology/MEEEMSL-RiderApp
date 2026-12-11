@@ -27,8 +27,10 @@ import '../../../../domain/usecases/orders/decline_order_usecase.dart';
 import '../../../../domain/usecases/orders/update_order_status_usecase.dart';
 import '../../../../domain/usecases/orders/cancel_trip_usecase.dart';
 import '../../../../domain/usecases/orders/get_order_history_usecase.dart';
+import '../../../../domain/usecases/orders/get_orders_with_stats_usecase.dart';
 import '../../../../domain/usecases/orders/get_order_details_usecase.dart';
 import '../../../../domain/usecases/earnings/get_balance_transactions_usecase.dart';
+import '../../../../domain/usecases/earnings/get_delivery_stats_usecase.dart';
 import '../../../../domain/usecases/earnings/get_earnings_breakdown_usecase.dart';
 import '../../../../domain/usecases/earnings/get_payout_requests_usecase.dart';
 import '../../../../domain/usecases/earnings/get_rider_revenue_usecase.dart';
@@ -103,10 +105,12 @@ class MainLayoutBinding extends Bindings {
     Get.lazyPut(() => UpdateOrderStatusUseCase(Get.find<OrderRepository>()));
     Get.lazyPut(() => CancelTripUseCase(Get.find<OrderRepository>()));
     Get.lazyPut(() => GetOrderHistoryUseCase(Get.find<OrderRepository>()));
+    Get.lazyPut(() => GetOrdersWithStatsUseCase(Get.find<OrderRepository>()));
     Get.lazyPut(() => GetOrderDetailsUseCase(Get.find<OrderRepository>()));
 
     Get.lazyPut(() => GetEarningsBreakdownUseCase(Get.find<EarningsRepository>()));
     Get.lazyPut(() => GetRiderRevenueUseCase(Get.find<EarningsRepository>()));
+    Get.lazyPut(() => GetDeliveryStatsUseCase(Get.find<EarningsRepository>()));
     Get.lazyPut(() => RequestPayoutUseCase(Get.find<EarningsRepository>()));
     Get.lazyPut(() => GetBalanceTransactionsUseCase(Get.find<EarningsRepository>()));
     Get.lazyPut(() => GetPayoutRequestsUseCase(Get.find<EarningsRepository>()));
@@ -133,6 +137,7 @@ class MainLayoutBinding extends Bindings {
     Get.lazyPut<DashboardController>(() => DashboardController(
           toggleOnlineStatusUseCase: Get.find<ToggleOnlineStatusUseCase>(),
           getDashboardSummaryUseCase: Get.find<GetDashboardSummaryUseCase>(),
+          getDeliveryStatsUseCase: Get.find<GetDeliveryStatsUseCase>(),
           getActiveOrdersUseCase: Get.find<GetActiveOrdersUseCase>(),
           getIncomingOrderUseCase: Get.find<GetIncomingOrderUseCase>(),
           acceptOrderUseCase: Get.find<AcceptOrderUseCase>(),
@@ -145,11 +150,13 @@ class MainLayoutBinding extends Bindings {
           updateOrderStatusUseCase: Get.find<UpdateOrderStatusUseCase>(),
           cancelTripUseCase: Get.find<CancelTripUseCase>(),
           getOrderHistoryUseCase: Get.find<GetOrderHistoryUseCase>(),
+          getOrdersWithStatsUseCase: Get.find<GetOrdersWithStatsUseCase>(),
           getOrderDetailsUseCase: Get.find<GetOrderDetailsUseCase>(),
         ));
 
     Get.lazyPut<EarningsController>(() => EarningsController(
           getRiderRevenueUseCase: Get.find<GetRiderRevenueUseCase>(),
+          getDeliveryStatsUseCase: Get.find<GetDeliveryStatsUseCase>(),
           getEarningsBreakdownUseCase: Get.find<GetEarningsBreakdownUseCase>(),
           requestPayoutUseCase: Get.find<RequestPayoutUseCase>(),
           getBalanceTransactionsUseCase: Get.find<GetBalanceTransactionsUseCase>(),

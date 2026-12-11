@@ -1,6 +1,7 @@
 import 'package:dartz/dartz.dart';
 import '../../core/error/failures.dart';
 import '../entities/order_entity.dart';
+import '../entities/rider_delivery_stats_entity.dart';
 
 abstract class OrderRepository {
   Future<Either<Failure, List<OrderEntity>>> getActiveOrders();
@@ -16,6 +17,19 @@ abstract class OrderRepository {
     List<String>? pickupPhotos,
   });
   Future<Either<Failure, OrderEntity>> cancelTrip(String orderId, String cancellationReason);
-  Future<Either<Failure, List<OrderEntity>>> getOrderHistory({String? statusFilter});
+  Future<Either<Failure, List<OrderEntity>>> getOrderHistory({
+    String? statusFilter,
+    String? period,
+    String? startDate,
+    String? endDate,
+    String? search,
+  });
+  Future<Either<Failure, RiderOrdersPageResultEntity>> getOrdersWithStats({
+    String? statusFilter,
+    String? period,
+    String? startDate,
+    String? endDate,
+    String? search,
+  });
   Future<Either<Failure, OrderEntity>> getOrderDetails(String orderId);
 }

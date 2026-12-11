@@ -2,6 +2,7 @@ import 'package:dartz/dartz.dart';
 import '../../core/error/exceptions.dart';
 import '../../core/error/failures.dart';
 import '../../domain/entities/earnings_entity.dart';
+import '../../domain/entities/rider_delivery_stats_entity.dart';
 import '../../domain/entities/rider_ledger_entity.dart';
 import '../../domain/entities/rider_revenue_entity.dart';
 import '../../domain/repositories/earnings_repository.dart';
@@ -53,15 +54,43 @@ class EarningsRepositoryImpl implements EarningsRepository {
   Future<Either<Failure, RiderRevenueDataEntity>> getRiderRevenue({
     String status = 'all',
     String period = 'all',
+    String? startDate,
+    String? endDate,
     String search = '',
   }) async {
     try {
       final revenue = await remoteDataSource.getRiderRevenue(
         status: status,
         period: period,
+        startDate: startDate,
+        endDate: endDate,
         search: search,
       );
       return Right(revenue);
+    } on RateLimitException catch (e) {
+      return Left(_mapRateLimit(e));
+    } on ServerException catch (e) {
+      return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
+    } catch (e) {
+      return Left(ServerFailure(message: e.toString()));
+    }
+  }
+
+  @override
+  Future<Either<Failure, RiderDeliveryStatsBundleEntity>> getDeliveryStats({
+    String period = 'week',
+    String? startDate,
+    String? endDate,
+    bool includeBreakdown = true,
+  }) async {
+    try {
+      final stats = await remoteDataSource.getDeliveryStats(
+        period: period,
+        startDate: startDate,
+        endDate: endDate,
+        includeBreakdown: includeBreakdown,
+      );
+      return Right(stats);
     } on RateLimitException catch (e) {
       return Left(_mapRateLimit(e));
     } on ServerException catch (e) {

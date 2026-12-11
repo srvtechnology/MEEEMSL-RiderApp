@@ -4,6 +4,7 @@ import '../../core/constants/api_endpoints.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/network/dio_client.dart';
 import '../../core/services/device_info_service.dart';
+import '../models/rider_delivery_stats_model.dart';
 
 abstract class DashboardRemoteDataSource {
   Future<bool> toggleOnline(bool isOnline, {String? deviceId, String? deviceModel});
@@ -124,12 +125,16 @@ class DashboardRemoteDataSourceImpl implements DashboardRemoteDataSource {
     int todayDeliveries = 0;
     int totalDeliveries = 0;
     double weeklyEarnings = 0.0;
+    int weeklyDeliveries = 0;
+    int monthlyDeliveries = 0;
+    double monthlyEarnings = 0.0;
     bool hasActiveOrder = false;
     double totalEarnings = 0.0;
     int completedDeliveriesCount = 0;
     int activeDeliveriesCount = 0;
+    RiderDeliveryStatsBundleModel? deliveryStatsBundle;
 
-    // Run active orders, completed orders, and settings in parallel (1 RTT instead of 3 sequential RTTs)
+    // Run active orders, settings, and delivery-stats in parallel
     await Future.wait<void>([
       () async {
         try {
@@ -147,60 +152,123 @@ class DashboardRemoteDataSourceImpl implements DashboardRemoteDataSource {
       }(),
       () async {
         try {
-          final completedRes = await _dioClient.dio.get(
-            ApiEndpoints.orders,
-            queryParameters: {'tab': 'completed'},
-          );
-          if (completedRes.statusCode == 200 && completedRes.data != null) {
-            final data = completedRes.data['data'];
-            if (data is List) {
-              totalDeliveries = data.length;
-              final now = DateTime.now();
-              final todayStart = DateTime(now.year, now.month, now.day);
-              final weekStart = now.subtract(const Duration(days: 7));
-
-              for (final item in data) {
-                if (item is Map<String, dynamic>) {
-                  final earnings = (item['riderEarnings'] as num?)?.toDouble() ??
-                      (item['order']?['deliveryFee'] as num?)?.toDouble() ??
-                      0.0;
-                  final dateStr = item['deliveredAt'] ?? item['createdAt'] ?? item['updatedAt'];
-                  final date = dateStr != null ? DateTime.tryParse(dateStr.toString()) : null;
-
-                  if (date != null) {
-                    if (date.isAfter(todayStart)) {
-                      todayEarnings += earnings;
-                      todayDeliveries += 1;
-                    }
-                    if (date.isAfter(weekStart)) {
-                      weeklyEarnings += earnings;
-                    }
-                  }
-                }
-              }
+          final settingsRes = await _dioClient.dio.get(ApiEndpoints.settings);
+          if (settingsRes.statusCode == 200 && settingsRes.data != null) {
+            final rootData = settingsRes.data['data'] is Map
+                ? Map<String, dynamic>.from(settingsRes.data['data'] as Map)
+                : (settingsRes.data is Map
+                    ? Map<String, dynamic>.from(settingsRes.data as Map)
+                    : <String, dynamic>{});
+            final statsData = rootData['stats'] is Map
+                ? Map<String, dynamic>.from(rootData['stats'] as Map)
+                : null;
+            if (statsData != null) {
+              totalEarnings = (statsData['totalEarnings'] as num?)?.toDouble() ?? 0.0;
+              completedDeliveriesCount =
+                  (statsData['completedDeliveriesCount'] as num?)?.toInt() ?? 0;
+              activeDeliveriesCount =
+                  (statsData['activeDeliveriesCount'] as num?)?.toInt() ?? 0;
+              todayDeliveries =
+                  (statsData['dailyDeliveriesCount'] as num?)?.toInt() ?? todayDeliveries;
+              weeklyDeliveries =
+                  (statsData['weeklyDeliveriesCount'] as num?)?.toInt() ?? weeklyDeliveries;
+              monthlyDeliveries =
+                  (statsData['monthlyDeliveriesCount'] as num?)?.toInt() ?? monthlyDeliveries;
+            }
+            final dsMap = rootData['deliveryStats'] is Map
+                ? Map<String, dynamic>.from(rootData['deliveryStats'] as Map)
+                : (statsData?['deliveryStats'] is Map
+                    ? Map<String, dynamic>.from(statsData!['deliveryStats'] as Map)
+                    : null);
+            if (dsMap != null && deliveryStatsBundle == null) {
+              deliveryStatsBundle = RiderDeliveryStatsBundleModel.fromJson(dsMap);
             }
           }
         } catch (_) {}
       }(),
       () async {
         try {
-          final settingsRes = await _dioClient.dio.get(ApiEndpoints.settings);
-          if (settingsRes.statusCode == 200 && settingsRes.data != null) {
-            final statsData = settingsRes.data['stats'] ?? settingsRes.data['data']?['stats'];
-            if (statsData is Map<String, dynamic>) {
-              totalEarnings = (statsData['totalEarnings'] as num?)?.toDouble() ?? 0.0;
-              completedDeliveriesCount = (statsData['completedDeliveriesCount'] as num?)?.toInt() ?? 0;
-              activeDeliveriesCount = (statsData['activeDeliveriesCount'] as num?)?.toInt() ?? 0;
+          final statsRes = await _dioClient.dio.get(
+            ApiEndpoints.deliveryStats,
+            queryParameters: {'period': 'week', 'includeBreakdown': 'true'},
+          );
+          if (statsRes.statusCode == 200 && statsRes.data is Map) {
+            final raw = Map<String, dynamic>.from(statsRes.data as Map);
+            final payload = raw['data'] is Map
+                ? Map<String, dynamic>.from(raw['data'] as Map)
+                : raw;
+            if (payload['summary'] is Map || payload['daily'] is Map) {
+              deliveryStatsBundle = RiderDeliveryStatsBundleModel.fromJson(payload);
             }
           }
         } catch (_) {}
       }(),
     ]);
 
-    final finalTotalDeliveries = completedDeliveriesCount > 0 ? completedDeliveriesCount : totalDeliveries;
+    if (deliveryStatsBundle != null) {
+      final ds = deliveryStatsBundle!;
+      todayDeliveries = ds.daily.deliveredCount;
+      todayEarnings = ds.daily.earnings;
+      weeklyDeliveries = ds.weekly.deliveredCount;
+      weeklyEarnings = ds.weekly.earnings;
+      monthlyDeliveries = ds.monthly.deliveredCount;
+      monthlyEarnings = ds.monthly.earnings;
+      if (completedDeliveriesCount == 0) {
+        completedDeliveriesCount = ds.allTime.deliveredCount;
+      }
+      if (totalEarnings == 0.0) {
+        totalEarnings = ds.allTime.earnings;
+      }
+      if (activeDeliveriesCount == 0) {
+        activeDeliveriesCount = ds.allTime.inProgressCount;
+      }
+    } else {
+      // Legacy fallback: compute today/week counts from /orders?tab=completed
+      try {
+        final completedRes = await _dioClient.dio.get(
+          ApiEndpoints.orders,
+          queryParameters: {'tab': 'completed'},
+        );
+        if (completedRes.statusCode == 200 && completedRes.data != null) {
+          final data = completedRes.data['data'];
+          if (data is List) {
+            totalDeliveries = data.length;
+            final now = DateTime.now();
+            final todayStart = DateTime(now.year, now.month, now.day);
+            final weekStart = now.subtract(const Duration(days: 7));
+
+            for (final item in data) {
+              if (item is Map<String, dynamic>) {
+                final earnings = (item['riderEarnings'] as num?)?.toDouble() ??
+                    (item['order']?['deliveryFee'] as num?)?.toDouble() ??
+                    0.0;
+                final dateStr = item['deliveredAt'] ?? item['createdAt'] ?? item['updatedAt'];
+                final date = dateStr != null ? DateTime.tryParse(dateStr.toString()) : null;
+
+                if (date != null) {
+                  if (date.isAfter(todayStart)) {
+                    todayEarnings += earnings;
+                    todayDeliveries += 1;
+                  }
+                  if (date.isAfter(weekStart)) {
+                    weeklyEarnings += earnings;
+                    weeklyDeliveries += 1;
+                  }
+                }
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    final finalTotalDeliveries =
+        completedDeliveriesCount > 0 ? completedDeliveriesCount : totalDeliveries;
     final finalTotalEarnings = totalEarnings > 0.0
         ? totalEarnings
-        : (weeklyEarnings > todayEarnings ? weeklyEarnings : (todayEarnings > 0 ? todayEarnings : 640.0));
+        : (weeklyEarnings > todayEarnings
+            ? weeklyEarnings
+            : (todayEarnings > 0 ? todayEarnings : 640.0));
 
     // 3. Compute real online hours from storage tracking
     double onlineHours = 0.0;
@@ -220,6 +288,11 @@ class DashboardRemoteDataSourceImpl implements DashboardRemoteDataSource {
     return {
       'todayEarnings': todayEarnings,
       'todayDeliveries': todayDeliveries,
+      'dailyDeliveriesCount': todayDeliveries,
+      'weeklyDeliveriesCount': weeklyDeliveries,
+      'monthlyDeliveriesCount': monthlyDeliveries,
+      'weeklyEarnings': weeklyEarnings,
+      'monthlyEarnings': monthlyEarnings,
       'totalDeliveries': finalTotalDeliveries,
       'totalTrips': finalTotalDeliveries,
       'totalEarnings': finalTotalEarnings,
@@ -228,9 +301,10 @@ class DashboardRemoteDataSourceImpl implements DashboardRemoteDataSource {
       'acceptanceRate': 100.0,
       'rating': 5.0,
       'onlineHours': onlineHours,
-      'weeklyEarnings': weeklyEarnings,
       'isOnline': isOnline,
       'hasActiveOrder': hasActiveOrder,
+      if (deliveryStatsBundle != null)
+        'deliveryStats': deliveryStatsBundle!.toJson(),
     };
   }
 

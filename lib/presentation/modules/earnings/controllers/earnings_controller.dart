@@ -7,10 +7,12 @@ import '../../../../core/utils/formatters.dart';
 import '../../../../data/models/rider_ledger_model.dart';
 import '../../../../data/models/rider_revenue_model.dart';
 import '../../../../domain/entities/earnings_entity.dart';
+import '../../../../domain/entities/rider_delivery_stats_entity.dart';
 import '../../../../domain/entities/rider_ledger_entity.dart';
 import '../../../../domain/entities/rider_revenue_entity.dart';
 import '../../../../domain/repositories/earnings_repository.dart';
 import '../../../../domain/usecases/earnings/get_balance_transactions_usecase.dart';
+import '../../../../domain/usecases/earnings/get_delivery_stats_usecase.dart';
 import '../../../../domain/usecases/earnings/get_earnings_breakdown_usecase.dart';
 import '../../../../domain/usecases/earnings/get_payout_requests_usecase.dart';
 import '../../../../domain/usecases/earnings/get_rider_revenue_usecase.dart';
@@ -22,6 +24,7 @@ import '../widgets/payout_request_bottom_sheet.dart';
 
 class EarningsController extends GetxController {
   final GetRiderRevenueUseCase? _riderRevenueUseCase;
+  final GetDeliveryStatsUseCase? _deliveryStatsUseCase;
   final GetEarningsBreakdownUseCase getEarningsBreakdownUseCase;
   final RequestPayoutUseCase requestPayoutUseCase;
   final GetBalanceTransactionsUseCase? _balanceTransactionsUseCase;
@@ -30,12 +33,14 @@ class EarningsController extends GetxController {
 
   EarningsController({
     GetRiderRevenueUseCase? getRiderRevenueUseCase,
+    GetDeliveryStatsUseCase? getDeliveryStatsUseCase,
     required this.getEarningsBreakdownUseCase,
     required this.requestPayoutUseCase,
     GetBalanceTransactionsUseCase? getBalanceTransactionsUseCase,
     GetPayoutRequestsUseCase? getPayoutRequestsUseCase,
     SubmitPayoutRequestUseCase? submitPayoutRequestUseCase,
   })  : _riderRevenueUseCase = getRiderRevenueUseCase,
+        _deliveryStatsUseCase = getDeliveryStatsUseCase,
         _balanceTransactionsUseCase = getBalanceTransactionsUseCase,
         _payoutRequestsUseCase = getPayoutRequestsUseCase,
         _submitPayoutRequestUseCase = submitPayoutRequestUseCase;
@@ -45,6 +50,12 @@ class EarningsController extends GetxController {
       (Get.isRegistered<GetRiderRevenueUseCase>()
           ? Get.find<GetRiderRevenueUseCase>()
           : GetRiderRevenueUseCase(Get.find<EarningsRepository>()));
+
+  GetDeliveryStatsUseCase? get getDeliveryStatsUseCase =>
+      _deliveryStatsUseCase ??
+      (Get.isRegistered<GetDeliveryStatsUseCase>()
+          ? Get.find<GetDeliveryStatsUseCase>()
+          : null);
 
   GetBalanceTransactionsUseCase? get getBalanceTransactionsUseCase {
     if (_balanceTransactionsUseCase != null) return _balanceTransactionsUseCase;
@@ -94,7 +105,9 @@ class EarningsController extends GetxController {
 
   // Delivery Filters
   final selectedStatus = 'all'.obs; // 'all', 'delivered', 'inprogress'
-  final selectedPeriod = 'all'.obs; // 'all', 'today', 'week', 'month'
+  final selectedPeriod = 'all'.obs; // 'all', 'today', 'yesterday', 'week', 'this_week', 'month', 'last_30_days', 'custom'
+  final customStartDate = RxnString();
+  final customEndDate = RxnString();
   final searchQuery = ''.obs;
 
   // Ledger Filter: 'all', 'DELIVERY_FULFILLED', 'COD_DELIVERY_COLLECTED', 'PAYOUT_DISBURSED'
@@ -107,6 +120,8 @@ class EarningsController extends GetxController {
 
   // Data Observables
   final revenueData = Rxn<RiderRevenueDataEntity>();
+  final deliveryStats = Rxn<RiderDeliveryStatsBundleEntity>();
+  final dailyBreakdown = <DailyBreakdownPointEntity>[].obs;
   final ledgerData = Rxn<RiderBalanceLedgerEntity>();
   final payoutStatus = Rxn<RiderPayoutStatusEntity>();
   final earningsData = Rxn<EarningsEntity>();
@@ -205,9 +220,16 @@ class EarningsController extends GetxController {
     try {
       final rawRev = storage.read(AppConstants.revenueCacheKey);
       if (rawRev is Map) {
-        revenueData.value = RiderRevenueDataModel.fromJson(
+        final restored = RiderRevenueDataModel.fromJson(
           Map<String, dynamic>.from(rawRev),
         );
+        revenueData.value = restored;
+        if (restored.deliveryStats != null) {
+          deliveryStats.value = restored.deliveryStats;
+        }
+        if (restored.dailyBreakdown.isNotEmpty) {
+          dailyBreakdown.assignAll(restored.dailyBreakdown);
+        }
       }
     } catch (_) {}
     try {
@@ -233,6 +255,8 @@ class EarningsController extends GetxController {
     if (storage == null) return;
     if (selectedStatus.value != 'all' ||
         selectedPeriod.value != 'all' ||
+        customStartDate.value != null ||
+        customEndDate.value != null ||
         searchQuery.value.isNotEmpty) {
       return;
     }
@@ -322,6 +346,16 @@ class EarningsController extends GetxController {
 
   /// Loads full Rider Revenue, Wallet KPIs & Deliveries (`GET /mobileapi/rider/revenue`)
   Future<void> loadRevenue({bool showLoading = true}) async {
+    final rangeErr = Formatters.validateDateRange(
+      customStartDate.value,
+      customEndDate.value,
+    );
+    if (rangeErr != null) {
+      revenueError.value = rangeErr;
+      _showSnackbar('Invalid Date Range', rangeErr, isError: true);
+      return;
+    }
+
     final seq = ++_revenueRequestSeq;
     revenueError.value = null;
 
@@ -331,9 +365,15 @@ class EarningsController extends GetxController {
       isFilterLoading.value = true;
     }
 
+    final hasCustom = selectedPeriod.value == 'custom' ||
+        (customStartDate.value?.isNotEmpty ?? false) ||
+        (customEndDate.value?.isNotEmpty ?? false);
+
     final result = await getRiderRevenueUseCase(
       status: selectedStatus.value,
-      period: selectedPeriod.value,
+      period: hasCustom ? 'custom' : selectedPeriod.value,
+      startDate: hasCustom ? customStartDate.value : null,
+      endDate: hasCustom ? customEndDate.value : null,
       search: searchQuery.value,
     );
 
@@ -353,6 +393,23 @@ class EarningsController extends GetxController {
       (data) {
         revenueError.value = null;
         revenueData.value = data;
+        if (data.deliveryStats != null) {
+          deliveryStats.value = data.deliveryStats;
+        }
+        if (data.dailyBreakdown.isNotEmpty) {
+          dailyBreakdown.assignAll(data.dailyBreakdown);
+        } else if (data.deliveryStats?.dailyBreakdown.isNotEmpty == true) {
+          dailyBreakdown.assignAll(data.deliveryStats!.dailyBreakdown);
+        } else {
+          dailyBreakdown.clear();
+          _fetchSupplementaryDeliveryStats(
+            period: hasCustom
+                ? 'custom'
+                : (selectedPeriod.value == 'all' ? 'week' : selectedPeriod.value),
+            startDate: hasCustom ? customStartDate.value : null,
+            endDate: hasCustom ? customEndDate.value : null,
+          );
+        }
         _lastRevenueFetchAt = DateTime.now();
         _cacheRevenueIfDefault(data);
 
@@ -369,6 +426,25 @@ class EarningsController extends GetxController {
         }
       },
     );
+  }
+
+  Future<void> _fetchSupplementaryDeliveryStats({
+    required String period,
+    String? startDate,
+    String? endDate,
+  }) async {
+    final useCase = getDeliveryStatsUseCase;
+    if (useCase == null) return;
+    final res = await useCase(
+      period: period,
+      startDate: startDate,
+      endDate: endDate,
+      includeBreakdown: true,
+    );
+    res.fold((_) => null, (bundle) {
+      deliveryStats.value = bundle;
+      dailyBreakdown.assignAll(bundle.dailyBreakdown);
+    });
   }
 
   /// Loads chronological Balance Ledger (`GET /mobileapi/rider/balance-transactions`)
@@ -430,10 +506,42 @@ class EarningsController extends GetxController {
     loadRevenue(showLoading: false);
   }
 
-  /// Sets period chip filter ('all', 'today', 'week', 'month')
+  /// Sets period chip filter ('all', 'today', 'yesterday', 'week', 'this_week', 'month', 'last_30_days')
   void setPeriodFilter(String period) {
-    if (selectedPeriod.value == period) return;
+    if (selectedPeriod.value == period &&
+        customStartDate.value == null &&
+        customEndDate.value == null) {
+      return;
+    }
     selectedPeriod.value = period;
+    customStartDate.value = null;
+    customEndDate.value = null;
+    loadRevenue(showLoading: false);
+  }
+
+  /// Sets a custom date range (`YYYY-MM-DD`) and queries `/mobileapi/rider/revenue`
+  void setCustomDateRange(String startDate, String endDate) {
+    final rangeErr = Formatters.validateDateRange(startDate, endDate);
+    if (rangeErr != null) {
+      _showSnackbar('Invalid Date Range', rangeErr, isError: true);
+      return;
+    }
+    selectedPeriod.value = 'custom';
+    customStartDate.value = startDate.trim();
+    customEndDate.value = endDate.trim();
+    loadRevenue(showLoading: false);
+  }
+
+  /// Clears active custom date range and reverts to `'all'`
+  void clearCustomDateRange() {
+    if (selectedPeriod.value == 'all' &&
+        customStartDate.value == null &&
+        customEndDate.value == null) {
+      return;
+    }
+    selectedPeriod.value = 'all';
+    customStartDate.value = null;
+    customEndDate.value = null;
     loadRevenue(showLoading: false);
   }
 
